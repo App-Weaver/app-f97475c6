@@ -218,17 +218,30 @@ export function StockTickerBoard({
                   {canTrade && (
                     <div className="hidden items-center gap-1 sm:flex">
                       {shortShares > 0 ? (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onSelectTicker(def.ticker);
-                            onQuickCover(def.ticker, shortShares);
-                          }}
-                          className="min-h-[34px] rounded-lg bg-indigo-600 px-2 font-mono text-[11px] font-bold text-white transition hover:bg-indigo-500 active:scale-95"
-                        >
-                          Cover
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectTicker(def.ticker);
+                              onQuickCover(def.ticker, Math.min(shortShares, 10));
+                            }}
+                            className="min-h-[34px] rounded-lg bg-indigo-500 px-2 font-mono text-[11px] font-bold text-white transition hover:bg-indigo-400 active:scale-95"
+                          >
+                            Cov {Math.min(shortShares, 10)}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectTicker(def.ticker);
+                              onQuickCover(def.ticker, shortShares);
+                            }}
+                            className="min-h-[34px] rounded-lg bg-indigo-700 px-2 font-mono text-[11px] font-bold text-white transition hover:bg-indigo-600 active:scale-95"
+                          >
+                            All
+                          </button>
+                        </>
                       ) : (
                         <>
                           <button
@@ -244,17 +257,30 @@ export function StockTickerBoard({
                             +10
                           </button>
                           {held > 0 && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onSelectTicker(def.ticker);
-                                onQuickSell(def.ticker, Math.min(held, 10));
-                              }}
-                              className="min-h-[34px] rounded-lg bg-rose-600/90 px-2 font-mono text-[11px] font-bold text-white transition hover:bg-rose-500 active:scale-95"
-                            >
-                              -10
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onSelectTicker(def.ticker);
+                                  onQuickSell(def.ticker, Math.min(held, 10));
+                                }}
+                                className="min-h-[34px] rounded-lg bg-rose-500 px-2 font-mono text-[11px] font-bold text-white transition hover:bg-rose-400 active:scale-95"
+                              >
+                                -10
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onSelectTicker(def.ticker);
+                                  onQuickSell(def.ticker, held);
+                                }}
+                                className="min-h-[34px] rounded-lg bg-rose-700 px-2 font-mono text-[11px] font-bold text-white transition hover:bg-rose-600 active:scale-95"
+                              >
+                                All
+                              </button>
+                            </>
                           )}
                         </>
                       )}
