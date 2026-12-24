@@ -14,10 +14,13 @@ import {
   STOCK_DEFS,
   STOCK_MAP,
   computePlayerNetWorth,
+  computeRemainingShortCapacity,
   createInitialGameState,
   diagnosePlayerRun,
   endPlayerTurn,
   executeTrade,
+  finishGameNow,
+  formatGameMonth,
   hashStringToSeed,
   rollDiceAndAdvance,
   type GameState,
@@ -121,9 +124,9 @@ export function StockMarketApp() {
   const [burstText, setBurstText] = useState<{ id: number; text: string; tone: "emerald" | "amber" | "rose" } | null>(null);
   const [tradeCombo, setTradeCombo] = useState(0);
 
-  // Solo configuration
+  // Solo configuration (1 turn = 1 month; default 1 Year = 12 months)
   const [cpuRoster, setCpuRoster] = useState<CpuSeatConfig[]>(() => defaultCpuRoster());
-  const [soloMaxRounds, setSoloMaxRounds] = useState(10);
+  const [soloMaxRounds, setSoloMaxRounds] = useState<number | null>(12);
   const [soloTargetWealth, setSoloTargetWealth] = useState<number | null>(null);
 
   // Active local game state (instant 1-tap boot!)
@@ -139,7 +142,7 @@ export function StockMarketApp() {
           color: c.color,
         })),
       ],
-      { mode: "solo", maxRounds: 10, startingCash: 10000, targetWealth: null, seed: 197001 },
+      { mode: "solo", maxRounds: 12, startingCash: 10000, targetWealth: null, seed: 197001 },
     ),
   );
 
@@ -394,7 +397,7 @@ export function StockMarketApp() {
           netWorth: diag.netWorth,
           profitPct: diag.profitPct,
           playersCount: activeGame.players.length,
-          rounds: activeGame.config.maxRounds,
+          rounds: activeGame.config.maxRounds ?? activeGame.round,
           won: diag.won,
           displayName,
         }),
@@ -411,9 +414,9 @@ export function StockMarketApp() {
   }, [activeGame, authenticated, career, displayName, localDateKey, myPlayerId]);
 
   const startSoloGame = useCallback(
-    (customCpus?: CpuSeatConfig[], rounds?: number, target?: number | null) => {
+    (customCpus?: CpuSeatConfig[], rounds?: number | null, target?: number | null) => {
       const roster = customCpus ?? cpuRoster;
-      const rds = rounds ?? soloMaxRounds;
+      const rds = rounds !== undefined ? rounds : soloMaxRounds;
       const tgt = target !== undefined ? target : soloTargetWealth;
       setActiveRoom(null);
       setScoreSubmitMsg(null);
@@ -479,7 +482,7 @@ export function StockMarketApp() {
       ],
       {
         mode: "daily",
-        maxRounds: 10,
+        maxRounds: 12,
         startingCash: 10000,
         targetWealth: null,
         seed,
@@ -641,7 +644,7 @@ export function StockMarketApp() {
     };
   }, [view, activeRoom]);
 
-  async function handleCreateRoom(opts: { roomName: string; maxRounds: number; isPublic: boolean }) {
+  async function handleCreateRoom(opts: { roomName: string; maxRounds: number | null; isPublic: boolean }) {
     setRoomLoading(true);
     setRoomError(null);
     try {
@@ -767,7 +770,7 @@ export function StockMarketApp() {
         netWorth: diag.netWorth,
         profitPct: diag.profitPct,
         playersCount: activeGame.players.length,
-        rounds: activeGame.config.maxRounds,
+        rounds: activeGame.config.maxRounds ?? activeGame.round,
         won: diag.won,
         guestId,
         displayName: clean,
@@ -794,7 +797,7 @@ export function StockMarketApp() {
     const marketSummary = STOCK_DEFS.map(
       (d) => `${d.ticker}=$${activeGame.stocks[d.ticker].price}(div$${d.dividend})`,
     ).join(" ");
-    const snapshot = `Round ${activeGame.round}/${activeGame.config.maxRounds}. Cycle: ${activeGame.marketCycle}. Player cash: $${me?.cash ?? 0}, loan: $${me?.loan ?? 0}, net worth: $${me ? computePlayerNetWorth(me, activeGame.stocks) : 0}. Holdings: ${holdingsSummary}. Tape: ${marketSummary}.`;
+    const snapshot = `Month ${formatGameMonth(activeGame.round)} (${activeGame.round}/${activeGame.config.maxRounds ?? "Endless"}). WS-10 Index: ${activeGame.indexValue.toFixed(2)}. Cycle: ${activeGame.marketCycle}. Player cash: $${me?.cash ?? 0}, loan: $${me?.loan ?? 0}, net worth: $${me ? computePlayerNetWorth(me, activeGame.stocks) : 0}. Holdings: ${holdingsSummary}. Tape: ${marketSummary}.`;
 
     try {
       const res = await fetch("/api/analyst", {
@@ -825,14 +828,23 @@ export function StockMarketApp() {
   }, [activeGame.players, activeGame.stocks]);
 
   const myNetWorth = myPlayer ? computePlayerNetWorth(myPlayer, activeGame.stocks) : 10000;
+  const remainingShortCap = myPlayer
+    ? computeRemainingShortCapacity(myPlayer, activeGame.stocks)
+    : 0;
   const selectedStock = activeGame.stocks[selectedTicker];
   const selectedDef = STOCK_MAP[selectedTicker];
   const selectedHeld = myPlayer?.holdings[selectedTicker] ?? 0;
   const selectedShort = myPlayer?.shorts[selectedTicker];
+  const selectedShortShares = selectedShort?.shares ?? 0;
   const fee = activeGame.brokerFeeActive ? 200 : 0;
-  const maxBuyLots = myPlayer
-    ? Math.floor(Math.max(0, myPlayer.cash - fee) / (selectedStock.price * 10))
-    : 0;
+  const maxBuyShares =
+    myPlayer && selectedShortShares === 0
+      ? Math.floor(Math.max(0, myPlayer.cash - fee) / Math.max(1, selectedStock.price))
+      : 0;
+  const maxShortShares =
+    myPlayer && selectedHeld === 0 && myPlayer.cash >= fee
+      ? Math.floor(remainingShortCap / Math.max(1, selectedStock.price))
+      : 0;
 
   const diagnosis = useMemo(
     () => (activeGame.phase === "finished" ? diagnosePlayerRun(activeGame, myPlayerId) : null),
@@ -1195,7 +1207,7 @@ export function StockMarketApp() {
                 <BoardTrack game={activeGame} diceAnimating={diceAnimating} />
 
                 {/* Compact Standings & Ticker Log Toggles */}
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setShowStandings((v) => !v)}
@@ -1218,6 +1230,23 @@ export function StockMarketApp() {
                   >
                     {analystLoading ? "…" : "AI Tip"}
                   </button>
+                  {activeGame.config.maxRounds === null &&
+                    activeGame.phase !== "finished" &&
+                    (!isOnlineGame || activeRoom?.hostKey === playerKey) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isOnlineGame) {
+                            void roomPost({ action: "finish" });
+                          } else {
+                            setLocalGame((prev) => finishGameNow(prev));
+                          }
+                        }}
+                        className="min-h-[38px] rounded-xl border border-amber-500/50 bg-amber-500/15 px-3 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+                      >
+                        Cash Out
+                      </button>
+                    )}
                 </div>
 
                 {analystBrief && activeGame.phase !== "finished" && (
@@ -1302,6 +1331,7 @@ export function StockMarketApp() {
                   canTrade={isMyTurn && activeGame.phase === "trade"}
                   onQuickBuy={(ticker, shares) => void handleTrade({ type: "buy", ticker, shares })}
                   onQuickSell={(ticker, shares) => void handleTrade({ type: "sell", ticker, shares })}
+                  onQuickCover={(ticker, shares) => void handleTrade({ type: "cover", ticker, shares })}
                 />
               </div>
             </div>
@@ -1320,14 +1350,17 @@ export function StockMarketApp() {
                   onClick={() => void handleRoll()}
                   className="min-h-[52px] flex-1 rounded-xl bg-emerald-600 px-5 text-base font-black tracking-wide text-white shadow-lg shadow-emerald-950/70 transition hover:bg-emerald-500 active:scale-[0.98]"
                 >
-                  ROLL DICE · Round {activeGame.round}/{activeGame.config.maxRounds}
+                  ROLL DICE · {formatGameMonth(activeGame.round)}
+                  {activeGame.config.maxRounds !== null
+                    ? ` (${activeGame.round}/${activeGame.config.maxRounds})`
+                    : " (Endless)"}
                 </button>
               </div>
             )}
 
             {isMyTurn && activeGame.phase === "trade" && (
               <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-1.5 truncate">
                     <span
                       style={{ backgroundColor: selectedDef.accent }}
@@ -1336,10 +1369,19 @@ export function StockMarketApp() {
                       {selectedTicker}
                     </span>
                     <span className="font-mono font-bold text-white">${selectedStock.price}</span>
-                    <span className="text-slate-400">
-                      Own {selectedHeld}sh
-                      {selectedShort?.shares ? ` · Short ${selectedShort.shares}sh` : ""}
-                    </span>
+                    {selectedHeld > 0 ? (
+                      <span className="font-mono font-semibold text-emerald-300">
+                        Long +{selectedHeld}sh
+                      </span>
+                    ) : selectedShortShares > 0 ? (
+                      <span className="font-mono font-semibold text-rose-300">
+                        Short -{selectedShortShares}sh
+                      </span>
+                    ) : (
+                      <span className="font-mono text-slate-400">
+                        0sh · Short Cap ${remainingShortCap.toLocaleString()}
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-1.5 font-mono text-[11px]">
                     {(myPlayer?.loan ?? 0) < 6000 && (
@@ -1363,65 +1405,114 @@ export function StockMarketApp() {
                   </div>
                 </div>
 
+                {/* Exclusive Position Controls: Long OR Flat OR Short */}
                 <div className="grid grid-cols-5 gap-1.5">
-                  <button
-                    type="button"
-                    disabled={maxBuyLots < 1}
-                    onClick={() => void handleTrade({ type: "buy", ticker: selectedTicker, shares: 10 })}
-                    className="min-h-[46px] rounded-xl bg-emerald-600 px-2 font-mono text-xs font-black text-white transition hover:bg-emerald-500 active:scale-95 disabled:opacity-35"
-                  >
-                    Buy 10
-                  </button>
-                  <button
-                    type="button"
-                    disabled={maxBuyLots < 1}
-                    onClick={() =>
-                      void handleTrade({
-                        type: "buy",
-                        ticker: selectedTicker,
-                        shares: Math.max(10, maxBuyLots * 10),
-                      })
-                    }
-                    className="min-h-[46px] rounded-xl bg-emerald-700 px-2 font-mono text-xs font-black text-white transition hover:bg-emerald-600 active:scale-95 disabled:opacity-35"
-                  >
-                    Max ({maxBuyLots * 10})
-                  </button>
-
-                  {selectedHeld > 0 ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handleTrade({ type: "sell", ticker: selectedTicker, shares: selectedHeld })
-                      }
-                      className="min-h-[46px] rounded-xl bg-rose-600 px-2 font-mono text-xs font-black text-white transition hover:bg-rose-500 active:scale-95"
-                    >
-                      Sell All
-                    </button>
-                  ) : selectedShort && selectedShort.shares > 0 ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void handleTrade({
-                          type: "cover",
-                          ticker: selectedTicker,
-                          shares: selectedShort.shares,
-                        })
-                      }
-                      className="min-h-[46px] rounded-xl bg-indigo-600 px-2 font-mono text-xs font-black text-white transition hover:bg-indigo-500 active:scale-95"
-                    >
-                      Cover
-                    </button>
+                  {selectedShortShares > 0 ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={maxShortShares < 1}
+                        onClick={() =>
+                          void handleTrade({
+                            type: "short",
+                            ticker: selectedTicker,
+                            shares: Math.min(10, maxShortShares),
+                          })
+                        }
+                        className="min-h-[46px] rounded-xl border border-rose-500/60 bg-rose-950/70 px-2 font-mono text-xs font-black text-rose-200 transition hover:bg-rose-900/80 active:scale-95 disabled:opacity-35"
+                      >
+                        Short {Math.min(10, maxShortShares || 10)}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={maxShortShares < 1}
+                        onClick={() =>
+                          void handleTrade({
+                            type: "short",
+                            ticker: selectedTicker,
+                            shares: maxShortShares,
+                          })
+                        }
+                        className="min-h-[46px] rounded-xl border border-rose-500/50 bg-rose-900/60 px-2 font-mono text-xs font-black text-rose-100 transition hover:bg-rose-800/70 active:scale-95 disabled:opacity-35"
+                      >
+                        Max ({maxShortShares})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleTrade({
+                            type: "cover",
+                            ticker: selectedTicker,
+                            shares: selectedShortShares,
+                          })
+                        }
+                        className="min-h-[46px] rounded-xl bg-indigo-600 px-2 font-mono text-xs font-black text-white transition hover:bg-indigo-500 active:scale-95"
+                      >
+                        Cover All
+                      </button>
+                    </>
                   ) : (
-                    <button
-                      type="button"
-                      disabled={(myPlayer?.cash ?? 0) < Math.round(selectedStock.price * 5) + fee}
-                      onClick={() =>
-                        void handleTrade({ type: "short", ticker: selectedTicker, shares: 10 })
-                      }
-                      className="min-h-[46px] rounded-xl border border-rose-500/60 bg-rose-950/60 px-2 font-mono text-xs font-black text-rose-200 transition hover:bg-rose-900/70 active:scale-95 disabled:opacity-35"
-                    >
-                      Short 10
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        disabled={maxBuyShares < 1}
+                        onClick={() =>
+                          void handleTrade({
+                            type: "buy",
+                            ticker: selectedTicker,
+                            shares: Math.min(10, maxBuyShares),
+                          })
+                        }
+                        className="min-h-[46px] rounded-xl bg-emerald-600 px-2 font-mono text-xs font-black text-white transition hover:bg-emerald-500 active:scale-95 disabled:opacity-35"
+                      >
+                        Buy {Math.min(10, maxBuyShares || 10)}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={maxBuyShares < 1}
+                        onClick={() =>
+                          void handleTrade({
+                            type: "buy",
+                            ticker: selectedTicker,
+                            shares: maxBuyShares,
+                          })
+                        }
+                        className="min-h-[46px] rounded-xl bg-emerald-700 px-2 font-mono text-xs font-black text-white transition hover:bg-emerald-600 active:scale-95 disabled:opacity-35"
+                      >
+                        Max ({maxBuyShares})
+                      </button>
+
+                      {selectedHeld > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleTrade({
+                              type: "sell",
+                              ticker: selectedTicker,
+                              shares: selectedHeld,
+                            })
+                          }
+                          className="min-h-[46px] rounded-xl bg-rose-600 px-2 font-mono text-xs font-black text-white transition hover:bg-rose-500 active:scale-95"
+                        >
+                          Sell All
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={maxShortShares < 1}
+                          onClick={() =>
+                            void handleTrade({
+                              type: "short",
+                              ticker: selectedTicker,
+                              shares: Math.min(10, maxShortShares),
+                            })
+                          }
+                          className="min-h-[46px] rounded-xl border border-rose-500/60 bg-rose-950/60 px-2 font-mono text-xs font-black text-rose-200 transition hover:bg-rose-900/70 active:scale-95 disabled:opacity-35"
+                        >
+                          Short {Math.min(10, maxShortShares || 10)}
+                        </button>
+                      )}
+                    </>
                   )}
 
                   <button

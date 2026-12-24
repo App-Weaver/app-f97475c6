@@ -1,7 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import { DIFFICULTY_META } from "@/lib/cpu-ai";
-import { CPU_NAMES, PLAYER_COLORS, type CpuDifficulty } from "@/lib/game-engine";
+import {
+  CPU_NAMES,
+  PLAYER_COLORS,
+  formatDurationLabel,
+  type CpuDifficulty,
+} from "@/lib/game-engine";
 
 export interface CpuSeatConfig {
   id: string;
@@ -12,15 +18,23 @@ export interface CpuSeatConfig {
 
 interface SoloSetupPanelProps {
   cpus: CpuSeatConfig[];
-  maxRounds: number;
+  maxRounds: number | null; // Monthly turns; null = Endless
   targetWealth: number | null;
   onChangeCpus: (next: CpuSeatConfig[]) => void;
-  onChangeMaxRounds: (rounds: number) => void;
+  onChangeMaxRounds: (rounds: number | null) => void;
   onChangeTargetWealth: (target: number | null) => void;
   onStartGame: () => void;
 }
 
 const DIFFICULTIES: CpuDifficulty[] = ["rookie", "broker", "shark", "tycoon"];
+
+const DURATION_PRESETS: Array<{ label: string; months: number | null }> = [
+  { label: "1 Yr", months: 12 },
+  { label: "2 Yrs", months: 24 },
+  { label: "5 Yrs", months: 60 },
+  { label: "10 Yrs", months: 120 },
+  { label: "Endless", months: null },
+];
 
 export function SoloSetupPanel({
   cpus,
@@ -31,6 +45,10 @@ export function SoloSetupPanel({
   onChangeTargetWealth,
   onStartGame,
 }: SoloSetupPanelProps) {
+  const [customYears, setCustomYears] = useState("3");
+
+  const isPreset = DURATION_PRESETS.some((p) => p.months === maxRounds);
+
   function setCpuCount(count: number) {
     const clamped = Math.min(11, Math.max(1, count));
     const next: CpuSeatConfig[] = [];
@@ -58,13 +76,21 @@ export function SoloSetupPanel({
     onChangeCpus(cpus.map((c) => ({ ...c, difficulty: diff })));
   }
 
+  function applyCustomYears(val: string) {
+    setCustomYears(val);
+    const parsed = Number(val);
+    if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 50) {
+      onChangeMaxRounds(Math.round(parsed) * 12);
+    }
+  }
+
   return (
     <div className="animate-pop-spring space-y-4 rounded-2xl border border-emerald-900/70 bg-[#0c171d] p-4 shadow-xl">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-base font-bold text-white">Solo Floor Setup (Up to 12 Players)</h2>
           <p className="text-xs text-slate-400">
-            You + {cpus.length} CPU opponent{cpus.length === 1 ? "" : "s"} ({cpus.length + 1} total seats). Set each CPU&apos;s difficulty independently.
+            You + {cpus.length} CPU opponent{cpus.length === 1 ? "" : "s"} ({cpus.length + 1} total seats). Each turn is 1 month.
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -104,64 +130,98 @@ export function SoloSetupPanel({
         </div>
       </div>
 
-      {/* CPU Count Slider + Rounds + Target */}
-      <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3 sm:grid-cols-3">
-        <div>
-          <div className="mb-1 flex items-center justify-between text-xs">
-            <span className="font-semibold text-slate-300">CPU Opponents</span>
-            <span className="font-mono font-bold text-amber-300">{cpus.length} / 11</span>
+      {/* CPU Count + Monthly Duration (1, 2, 5, 10 yrs, Custom, Endless) + Target */}
+      <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <div className="mb-1 flex items-center justify-between text-xs">
+              <span className="font-semibold text-slate-300">CPU Opponents</span>
+              <span className="font-mono font-bold text-amber-300">{cpus.length} / 11</span>
+            </div>
+            <input
+              type="range"
+              min={1}
+              max={11}
+              value={cpus.length}
+              onChange={(e) => setCpuCount(Number(e.target.value))}
+              className="h-2 w-full cursor-pointer accent-emerald-500"
+            />
           </div>
-          <input
-            type="range"
-            min={1}
-            max={11}
-            value={cpus.length}
-            onChange={(e) => setCpuCount(Number(e.target.value))}
-            className="h-2 w-full cursor-pointer accent-emerald-500"
-          />
+
+          <div>
+            <span className="mb-1 block text-xs font-semibold text-slate-300">Win Target (Optional)</span>
+            <div className="flex gap-1.5">
+              {[
+                { label: "Calendar", val: null },
+                { label: "$25K", val: 25000 },
+                { label: "$50K", val: 50000 },
+              ].map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => onChangeTargetWealth(opt.val)}
+                  className={`min-h-[36px] flex-1 rounded-lg border font-mono text-xs font-bold transition ${
+                    targetWealth === opt.val
+                      ? "border-amber-400 bg-amber-500/20 text-amber-200"
+                      : "border-slate-700 bg-slate-950 text-slate-400"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
         <div>
-          <span className="mb-1 block text-xs font-semibold text-slate-300">Session Length</span>
-          <div className="flex gap-1.5">
-            {[10, 15, 20].map((r) => (
+          <div className="mb-1.5 flex items-center justify-between text-xs">
+            <span className="font-semibold text-slate-300">Game Length (1 Turn = 1 Month)</span>
+            <span className="font-mono text-emerald-300">
+              {formatDurationLabel(maxRounds)}
+              {maxRounds !== null ? ` (${maxRounds} mo)` : ""}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {DURATION_PRESETS.map((preset) => (
               <button
-                key={r}
+                key={preset.label}
                 type="button"
-                onClick={() => onChangeMaxRounds(r)}
-                className={`min-h-[36px] flex-1 rounded-lg border font-mono text-xs font-bold transition ${
-                  maxRounds === r
+                onClick={() => onChangeMaxRounds(preset.months)}
+                className={`min-h-[36px] rounded-lg border px-2.5 font-mono text-xs font-bold transition ${
+                  maxRounds === preset.months
                     ? "border-emerald-400 bg-emerald-600/30 text-emerald-200"
-                    : "border-slate-700 bg-slate-950 text-slate-400"
+                    : "border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500"
                 }`}
               >
-                {r} Rd
+                {preset.label}
               </button>
             ))}
-          </div>
-        </div>
-
-        <div>
-          <span className="mb-1 block text-xs font-semibold text-slate-300">Win Target</span>
-          <div className="flex gap-1.5">
-            {[
-              { label: "Rounds", val: null },
-              { label: "$25K", val: 25000 },
-              { label: "$50K", val: 50000 },
-            ].map((opt) => (
+            <div className="flex items-center gap-1">
+              <input
+                type="number"
+                min={1}
+                max={50}
+                value={customYears}
+                onChange={(e) => applyCustomYears(e.target.value)}
+                aria-label="Custom years"
+                className={`min-h-[36px] w-16 rounded-lg border px-2 text-center font-mono text-xs font-bold text-white focus:outline-none ${
+                  !isPreset
+                    ? "border-amber-400 bg-amber-500/20"
+                    : "border-slate-700 bg-slate-950"
+                }`}
+              />
               <button
-                key={opt.label}
                 type="button"
-                onClick={() => onChangeTargetWealth(opt.val)}
-                className={`min-h-[36px] flex-1 rounded-lg border font-mono text-xs font-bold transition ${
-                  targetWealth === opt.val
-                    ? "border-amber-400 bg-amber-500/20 text-amber-200"
-                    : "border-slate-700 bg-slate-950 text-slate-400"
+                onClick={() => applyCustomYears(customYears)}
+                className={`min-h-[36px] rounded-lg border px-2.5 font-mono text-xs font-bold transition ${
+                  !isPreset
+                    ? "border-amber-400 bg-amber-500/25 text-amber-200"
+                    : "border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500"
                 }`}
               >
-                {opt.label}
+                Custom Yrs
               </button>
-            ))}
+            </div>
           </div>
         </div>
       </div>
@@ -172,7 +232,7 @@ export function SoloSetupPanel({
           Configure Each CPU ({cpus.length})
         </span>
         <div className="flex flex-wrap items-center gap-1">
-          <span className="text-[11px] text-slate-500 mr-1">Set all:</span>
+          <span className="mr-1 text-[11px] text-slate-500">Set all:</span>
           {DIFFICULTIES.map((d) => (
             <button
               key={d}
@@ -233,7 +293,7 @@ export function SoloSetupPanel({
         onClick={onStartGame}
         className="min-h-[48px] w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-black tracking-wide text-white shadow-lg shadow-emerald-950/60 transition hover:bg-emerald-500 active:scale-[0.98]"
       >
-        Start {cpus.length + 1}-Player Floor Session
+        Start {cpus.length + 1}-Player Floor ({formatDurationLabel(maxRounds)})
       </button>
     </div>
   );

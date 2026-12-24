@@ -18,6 +18,18 @@ export const metadata: Metadata = {
   title: "Stock Market Game '70 — Avalon Hill Classic",
   description:
     "Play Avalon Hill's 1970 Stock Market Game solo against up to 11 configurable CPUs or online with up to 12 players.",
+  appleWebApp: {
+    capable: true,
+    title: "Stock '70",
+    statusBarStyle: "black-translucent",
+  },
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
 };
 
 export const viewport: Viewport = {

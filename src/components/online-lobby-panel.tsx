@@ -13,7 +13,7 @@ interface OnlineLobbyPanelProps {
   loading: boolean;
   error: string | null;
   onRefreshRooms: () => void;
-  onCreateRoom: (opts: { roomName: string; maxRounds: number; isPublic: boolean }) => void;
+  onCreateRoom: (opts: { roomName: string; maxRounds: number | null; isPublic: boolean }) => void;
   onJoinRoom: (code: string) => void;
   onLeaveRoom: () => void;
   onAddCpu: (diff: CpuDifficulty) => void;
@@ -42,9 +42,17 @@ export function OnlineLobbyPanel({
 }: OnlineLobbyPanelProps) {
   const [joinCode, setJoinCode] = useState("");
   const [roomName, setRoomName] = useState(`${displayName.slice(0, 12)}'s Pit`);
-  const [maxRounds, setMaxRounds] = useState(10);
+  const [durationMode, setDurationMode] = useState<"12" | "24" | "60" | "120" | "custom" | "endless">("12");
+  const [customYears, setCustomYears] = useState("3");
   const [isPublic, setIsPublic] = useState(true);
   const [copied, setCopied] = useState(false);
+
+  const resolvedMaxRounds: number | null =
+    durationMode === "endless"
+      ? null
+      : durationMode === "custom"
+        ? Math.min(50, Math.max(1, Math.round(Number(customYears) || 3))) * 12
+        : Number(durationMode);
 
   if (activeRoom && activeRoom.status === "lobby") {
     const isHost = activeRoom.hostKey === playerKey;
@@ -237,15 +245,39 @@ export function OnlineLobbyPanel({
             className="min-h-[42px] rounded-xl border border-slate-700 bg-slate-950 px-3 text-sm text-white focus:border-emerald-500 focus:outline-none sm:col-span-2"
           />
           <select
-            value={maxRounds}
-            onChange={(e) => setMaxRounds(Number(e.target.value))}
+            value={durationMode}
+            onChange={(e) =>
+              setDurationMode(
+                e.target.value as "12" | "24" | "60" | "120" | "custom" | "endless",
+              )
+            }
             className="min-h-[42px] rounded-xl border border-slate-700 bg-slate-950 px-3 font-mono text-xs text-white focus:border-emerald-500 focus:outline-none"
           >
-            <option value={10}>10 Rounds (Fast)</option>
-            <option value={15}>15 Rounds (Classic)</option>
-            <option value={20}>20 Rounds (Long)</option>
+            <option value="12">1 Year (12 Months)</option>
+            <option value="24">2 Years (24 Months)</option>
+            <option value="60">5 Years (60 Months)</option>
+            <option value="120">10 Years (120 Months)</option>
+            <option value="custom">Custom Years</option>
+            <option value="endless">Endless Mode</option>
           </select>
         </div>
+
+        {durationMode === "custom" && (
+          <div className="flex items-center gap-2 text-xs text-slate-300">
+            <span>Custom Length (Years):</span>
+            <input
+              type="number"
+              min={1}
+              max={50}
+              value={customYears}
+              onChange={(e) => setCustomYears(e.target.value)}
+              className="min-h-[38px] w-20 rounded-lg border border-slate-700 bg-slate-950 px-2 text-center font-mono text-white"
+            />
+            <span className="font-mono text-slate-400">
+              ({Math.min(50, Math.max(1, Math.round(Number(customYears) || 3))) * 12} months)
+            </span>
+          </div>
+        )}
 
         <div className="flex items-center justify-between gap-2">
           <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-300">
@@ -260,7 +292,7 @@ export function OnlineLobbyPanel({
           <button
             type="button"
             disabled={loading}
-            onClick={() => onCreateRoom({ roomName, maxRounds, isPublic })}
+            onClick={() => onCreateRoom({ roomName, maxRounds: resolvedMaxRounds, isPublic })}
             className="min-h-[44px] rounded-xl bg-emerald-600 px-4 text-sm font-black text-white transition hover:bg-emerald-500 active:scale-95 disabled:opacity-45"
           >
             Create Online Room
@@ -287,7 +319,12 @@ export function OnlineLobbyPanel({
                 <div className="min-w-0">
                   <div className="truncate text-sm font-bold text-white">{r.name}</div>
                   <div className="font-mono text-[11px] text-slate-400">
-                    {r.code} · {r.seatCount}/{r.maxPlayers} seats · {r.status === "lobby" ? "Open" : `Rd ${r.round}/${r.maxRounds}`}
+                    {r.code} · {r.seatCount}/{r.maxPlayers} seats ·{" "}
+                    {r.status === "lobby"
+                      ? "Open"
+                      : r.maxRounds === null
+                        ? `Mo ${r.round} (Endless)`
+                        : `Mo ${r.round}/${r.maxRounds}`}
                   </div>
                 </div>
                 <button

@@ -9,6 +9,7 @@ import {
   createInitialGameState,
   endPlayerTurn,
   executeTrade,
+  finishGameNow,
   rollDiceAndAdvance,
   type CpuDifficulty,
   type GameState,
@@ -248,6 +249,12 @@ export async function POST(
       if (updated.phase === "finished") {
         room.status = "finished";
       }
+    } else if (action === "finish") {
+      if (!isHost || room.status !== "playing" || !room.game) {
+        return NextResponse.json({ error: "Only host can finish an active endless game." }, { status: 403 });
+      }
+      room.game = finishGameNow(room.game);
+      room.status = "finished";
     } else if (action === "rematch") {
       if (!isHost || room.status !== "finished") {
         return NextResponse.json({ error: "Only host can start a rematch." }, { status: 403 });

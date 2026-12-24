@@ -7,23 +7,23 @@ import {
   type StockTicker,
 } from "@/lib/game-engine";
 
-function MiniSparkline({ history, up }: { history: number[]; up: boolean }) {
+function MiniSparkline({ history, up, width = 48 }: { history: number[]; up: boolean; width?: number }) {
   if (history.length < 2) {
     return <div className="h-5 w-12 rounded bg-slate-800/60" />;
   }
-  const min = Math.min(...history, 10);
-  const max = Math.max(...history, min + 10);
-  const range = Math.max(10, max - min);
+  const min = Math.min(...history);
+  const max = Math.max(...history, min + 1);
+  const range = Math.max(1, max - min);
   const pts = history
     .map((val, idx) => {
-      const x = (idx / (history.length - 1)) * 46 + 1;
+      const x = (idx / (history.length - 1)) * (width - 2) + 1;
       const y = 18 - ((val - min) / range) * 16;
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(" ");
 
   return (
-    <svg viewBox="0 0 48 20" className="h-5 w-12 shrink-0 overflow-visible">
+    <svg viewBox={`0 0 ${width} 20`} className="h-5 shrink-0 overflow-visible" style={{ width }}>
       <polyline
         fill="none"
         stroke={up ? "#34d399" : "#fb7185"}
@@ -44,6 +44,7 @@ interface StockTickerBoardProps {
   canTrade: boolean;
   onQuickBuy: (ticker: StockTicker, shares: number) => void;
   onQuickSell: (ticker: StockTicker, shares: number) => void;
+  onQuickCover: (ticker: StockTicker, shares: number) => void;
 }
 
 export function StockTickerBoard({
@@ -54,142 +55,216 @@ export function StockTickerBoard({
   canTrade,
   onQuickBuy,
   onQuickSell,
+  onQuickCover,
 }: StockTickerBoardProps) {
   const fee = game.brokerFeeActive ? 200 : 0;
+  const indexDelta = Number((game.indexValue - game.prevIndexValue).toFixed(2));
+  const indexPct =
+    game.prevIndexValue > 0 ? ((indexDelta / game.prevIndexValue) * 100).toFixed(2) : "0.00";
 
   return (
-    <div className="rounded-2xl border border-slate-800 bg-[#0c161c] p-2.5 shadow-lg sm:p-3">
-      <div className="mb-2 flex items-center justify-between gap-2 px-1">
-        <div className="flex items-center gap-2">
-          <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-amber-300">
-            NYSE 1970 Price Board
-          </h2>
-          {game.brokerFeeActive && (
-            <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
-              $200 Broker Fee
+    <div className="space-y-2.5">
+      {/* DJIA-Style Wall Street 10 Index Banner */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-gradient-to-r from-[#0e1e24] via-[#0c181f] to-[#0d1d1c] px-3 py-2.5 shadow-lg">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-black text-amber-300">
+              WS-{STOCK_DEFS.length} INDEX
             </span>
-          )}
+            <span className="text-[11px] font-semibold text-slate-300">
+              Dow-Style {STOCK_DEFS.length}-Stock Average
+            </span>
+          </div>
+          <div className="mt-0.5 font-mono text-[10px] text-slate-400">
+            Divisor {game.indexDivisor.toFixed(4)} · Auto-adjusted on splits &amp; reverse splits
+          </div>
         </div>
-        <span className="font-mono text-[10px] text-slate-400">
-          2-for-1 Split @ $150
-        </span>
-      </div>
 
-      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-        {STOCK_DEFS.map((def) => {
-          const st = game.stocks[def.ticker];
-          const delta = st.price - st.prevPrice;
-          const held = humanPlayer?.holdings[def.ticker] ?? 0;
-          const avgCost = humanPlayer?.avgCost[def.ticker] ?? 0;
-          const shortPos = humanPlayer?.shorts[def.ticker];
-          const isSelected = selectedTicker === def.ticker;
-          const nearSplit = st.price >= 120;
-          const canBuy10 = canTrade && (humanPlayer?.cash ?? 0) >= st.price * 10 + fee;
-
-          return (
+        <div className="flex items-center gap-3">
+          <MiniSparkline history={game.indexHistory} up={indexDelta >= 0} width={68} />
+          <div className="text-right font-mono">
+            <div className="text-base font-black text-white">
+              {game.indexValue.toLocaleString(undefined, {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
+            </div>
             <div
-              key={def.ticker}
-              role="button"
-              tabIndex={0}
-              onClick={() => onSelectTicker(def.ticker)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.preventDefault();
-                  onSelectTicker(def.ticker);
-                }
-              }}
-              className={`group flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left transition-all duration-150 active:scale-[0.99] cursor-pointer ${
-                isSelected
-                  ? "border-amber-400 bg-emerald-950/55 shadow-[0_0_0_1px_rgba(251,191,36,0.4)]"
-                  : "border-slate-800/90 bg-slate-900/65 hover:border-slate-700 hover:bg-slate-900"
+              className={`text-[11px] font-bold ${
+                indexDelta > 0
+                  ? "text-emerald-400"
+                  : indexDelta < 0
+                    ? "text-rose-400"
+                    : "text-slate-400"
               }`}
             >
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5">
-                  <span
-                    style={{ backgroundColor: def.accent }}
-                    className="inline-flex min-w-[36px] items-center justify-center rounded px-1.5 py-0.5 font-mono text-[10px] font-black text-white"
-                  >
-                    {def.ticker}
-                  </span>
-                  <span className="truncate text-xs font-semibold text-slate-100">
-                    {def.name}
-                  </span>
-                  {nearSplit && (
-                    <span className="shrink-0 rounded bg-amber-400/20 px-1 py-0.5 font-mono text-[9px] font-bold text-amber-300">
-                      SPLIT!
-                    </span>
-                  )}
-                </div>
+              {indexDelta > 0 ? `+${indexDelta.toFixed(2)}` : indexDelta.toFixed(2)} (
+              {indexDelta >= 0 ? "+" : ""}
+              {indexPct}%)
+            </div>
+          </div>
+        </div>
+      </div>
 
-                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-400">
-                  <span>Div ${def.dividend}/sh</span>
-                  {held > 0 && (
-                    <span className="font-mono font-semibold text-emerald-300">
-                      Own {held}sh ({st.price >= avgCost ? "+" : ""}${(st.price - avgCost) * held})
-                    </span>
-                  )}
-                  {shortPos && shortPos.shares > 0 && (
-                    <span className="font-mono font-semibold text-rose-300">
-                      Short {shortPos.shares}sh @ ${shortPos.entryPrice}
-                    </span>
-                  )}
-                </div>
-              </div>
+      {/* 10 Classic 1970 Stocks */}
+      <div className="rounded-2xl border border-slate-800 bg-[#0c161c] p-2.5 shadow-lg sm:p-3">
+        <div className="mb-2 flex items-center justify-between gap-2 px-1">
+          <div className="flex items-center gap-2">
+            <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-amber-300">
+              NYSE 1970 Price Board
+            </h2>
+            {game.brokerFeeActive && (
+              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
+                $200 Broker Fee
+              </span>
+            )}
+          </div>
+          <span className="font-mono text-[10px] text-slate-400">
+            Split &gt;$100 · Rev Split @$1
+          </span>
+        </div>
 
-              <div className="flex items-center gap-2">
-                <MiniSparkline history={st.history} up={delta >= 0} />
+        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+          {STOCK_DEFS.map((def) => {
+            const st = game.stocks[def.ticker];
+            const delta = st.price - st.prevPrice;
+            const held = humanPlayer?.holdings[def.ticker] ?? 0;
+            const avgCost = humanPlayer?.avgCost[def.ticker] ?? 0;
+            const shortPos = humanPlayer?.shorts[def.ticker];
+            const shortShares = shortPos?.shares ?? 0;
+            const isSelected = selectedTicker === def.ticker;
+            const aboveSplitThreshold = st.price > 100;
+            const nearReverseSplit = st.price <= 6;
+            const canBuy10 =
+              canTrade && shortShares === 0 && (humanPlayer?.cash ?? 0) >= st.price * 10 + fee;
 
-                <div className="min-w-[54px] text-right">
-                  <div className="font-mono text-sm font-black text-white">
-                    ${st.price}
-                  </div>
-                  <div
-                    className={`font-mono text-[10px] font-bold ${
-                      delta > 0
-                        ? "text-emerald-400"
-                        : delta < 0
-                          ? "text-rose-400"
-                          : "text-slate-500"
-                    }`}
-                  >
-                    {delta > 0 ? `+${delta}` : delta < 0 ? `${delta}` : "0"}
-                  </div>
-                </div>
-
-                {canTrade && (
-                  <div className="hidden items-center gap-1 sm:flex">
-                    <button
-                      type="button"
-                      disabled={!canBuy10}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onSelectTicker(def.ticker);
-                        onQuickBuy(def.ticker, 10);
-                      }}
-                      className="min-h-[34px] rounded-lg bg-emerald-600 px-2 font-mono text-[11px] font-bold text-white transition hover:bg-emerald-500 active:scale-95 disabled:opacity-35"
+            return (
+              <div
+                key={def.ticker}
+                role="button"
+                tabIndex={0}
+                onClick={() => onSelectTicker(def.ticker)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onSelectTicker(def.ticker);
+                  }
+                }}
+                className={`group flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left transition-all duration-150 active:scale-[0.99] ${
+                  isSelected
+                    ? "border-amber-400 bg-emerald-950/55 shadow-[0_0_0_1px_rgba(251,191,36,0.4)]"
+                    : "border-slate-800/90 bg-slate-900/65 hover:border-slate-700 hover:bg-slate-900"
+                }`}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      style={{ backgroundColor: def.accent }}
+                      className="inline-flex min-w-[36px] items-center justify-center rounded px-1.5 py-0.5 font-mono text-[10px] font-black text-white"
                     >
-                      +10
-                    </button>
-                    {held > 0 && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectTicker(def.ticker);
-                          onQuickSell(def.ticker, 10);
-                        }}
-                        className="min-h-[34px] rounded-lg bg-rose-600/90 px-2 font-mono text-[11px] font-bold text-white transition hover:bg-rose-500 active:scale-95"
-                      >
-                        -10
-                      </button>
+                      {def.ticker}
+                    </span>
+                    <span className="truncate text-xs font-semibold text-slate-100">
+                      {def.name}
+                    </span>
+                    {aboveSplitThreshold && (
+                      <span className="shrink-0 rounded bg-amber-400/20 px-1 py-0.5 font-mono text-[9px] font-bold text-amber-300">
+                        SPLIT?
+                      </span>
+                    )}
+                    {nearReverseSplit && (
+                      <span className="shrink-0 rounded bg-rose-500/20 px-1 py-0.5 font-mono text-[9px] font-bold text-rose-300">
+                        LOW
+                      </span>
                     )}
                   </div>
-                )}
+
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-400">
+                    <span>Div ${def.dividend}/sh</span>
+                    {held > 0 && (
+                      <span className="font-mono font-semibold text-emerald-300">
+                        +{held}sh ({st.price >= avgCost ? "+" : ""}${(st.price - avgCost) * held})
+                      </span>
+                    )}
+                    {shortShares > 0 && shortPos && (
+                      <span className="font-mono font-semibold text-rose-300">
+                        -{shortShares}sh ({shortPos.entryPrice >= st.price ? "+" : ""}$
+                        {(shortPos.entryPrice - st.price) * shortShares})
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <MiniSparkline history={st.history} up={delta >= 0} />
+
+                  <div className="min-w-[54px] text-right">
+                    <div className="font-mono text-sm font-black text-white">
+                      ${st.price}
+                    </div>
+                    <div
+                      className={`font-mono text-[10px] font-bold ${
+                        delta > 0
+                          ? "text-emerald-400"
+                          : delta < 0
+                            ? "text-rose-400"
+                            : "text-slate-500"
+                      }`}
+                    >
+                      {delta > 0 ? `+${delta}` : delta < 0 ? `${delta}` : "0"}
+                    </div>
+                  </div>
+
+                  {canTrade && (
+                    <div className="hidden items-center gap-1 sm:flex">
+                      {shortShares > 0 ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSelectTicker(def.ticker);
+                            onQuickCover(def.ticker, shortShares);
+                          }}
+                          className="min-h-[34px] rounded-lg bg-indigo-600 px-2 font-mono text-[11px] font-bold text-white transition hover:bg-indigo-500 active:scale-95"
+                        >
+                          Cover
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            disabled={!canBuy10}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectTicker(def.ticker);
+                              onQuickBuy(def.ticker, 10);
+                            }}
+                            className="min-h-[34px] rounded-lg bg-emerald-600 px-2 font-mono text-[11px] font-bold text-white transition hover:bg-emerald-500 active:scale-95 disabled:opacity-35"
+                          >
+                            +10
+                          </button>
+                          {held > 0 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSelectTicker(def.ticker);
+                                onQuickSell(def.ticker, Math.min(held, 10));
+                              }}
+                              className="min-h-[34px] rounded-lg bg-rose-600/90 px-2 font-mono text-[11px] font-bold text-white transition hover:bg-rose-500 active:scale-95"
+                            >
+                              -10
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
     </div>
   );

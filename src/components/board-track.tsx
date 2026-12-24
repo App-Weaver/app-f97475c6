@@ -2,6 +2,8 @@
 
 import {
   BOARD_SPACES,
+  formatDurationLabel,
+  formatGameMonth,
   type BoardSpace,
   type GameState,
   type SpaceType,
@@ -110,8 +112,11 @@ export function BoardTrack({ game, diceAnimating }: BoardTrackProps) {
           className="flex flex-col items-center justify-between rounded-xl border border-emerald-800/60 bg-gradient-to-b from-[#0d2224] via-[#09171a] to-[#081216] p-2 text-center sm:p-3"
         >
           <div className="flex w-full items-center justify-between gap-1 text-[10px] font-semibold">
-            <span className="rounded-md bg-slate-900/90 px-2 py-0.5 font-mono text-slate-300">
-              RD {game.round}/{game.config.maxRounds}
+            <span className="rounded-md bg-slate-900/90 px-2 py-0.5 font-mono text-slate-200">
+              {formatGameMonth(game.round)}
+              <span className="ml-1 text-slate-400">
+                ({game.config.maxRounds === null ? "∞" : `${game.round}/${game.config.maxRounds}`})
+              </span>
             </span>
             <span className={`rounded-md border px-2 py-0.5 font-mono text-[10px] ${cycleBadge.cls}`}>
               {cycleBadge.label}
@@ -130,7 +135,7 @@ export function BoardTrack({ game, diceAnimating }: BoardTrackProps) {
               </div>
             ) : (
               <div className="rounded-lg border border-amber-400/40 bg-amber-500/10 px-3 py-1 font-mono text-xs font-bold text-amber-200">
-                1970 WALL ST. FLOOR
+                1970 WALL ST. · {formatDurationLabel(game.config.maxRounds).toUpperCase()}
               </div>
             )}
 

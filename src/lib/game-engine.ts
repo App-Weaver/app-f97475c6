@@ -42,8 +42,39 @@ export const STOCK_MAP: Record<StockTicker, StockDef> = Object.fromEntries(
   STOCK_DEFS.map((s) => [s.ticker, s]),
 ) as Record<StockTicker, StockDef>;
 
+export const MONTH_NAMES = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+export function formatGameMonth(round: number): string {
+  const zeroIdx = Math.max(0, round - 1);
+  const month = MONTH_NAMES[zeroIdx % 12];
+  const year = 1970 + Math.floor(zeroIdx / 12);
+  return `${month} ${year}`;
+}
+
+export function formatDurationLabel(maxRounds: number | null): string {
+  if (maxRounds === null) return "Endless";
+  if (maxRounds % 12 === 0) {
+    const yrs = maxRounds / 12;
+    return `${yrs} Yr${yrs === 1 ? "" : "s"}`;
+  }
+  return `${maxRounds} Mo`;
+}
+
 export const PLAYER_COLORS = [
-  "#059669", // Emerald (Human default)
+  "#059669", // Emerald
   "#d97706", // Amber Gold
   "#dc2626", // Crimson
   "#2563eb", // Cobalt
@@ -98,7 +129,7 @@ export const BOARD_SPACES: BoardSpace[] = [
   { index: 0, label: "Exchange Bell", shortLabel: "BELL", type: "start", description: "Fiscal Year: Collect annual dividends, pay 10% loan interest, market cycle shifts." },
   { index: 1, label: "Floor Trade", shortLabel: "TRADE", type: "trade", description: "Buy, sell, or short any stock with zero commission." },
   { index: 2, label: "Bull Surge", shortLabel: "BULL", type: "bull", description: "Broad rally pushes stock prices upward before you trade." },
-  { index: 3, label: "Dividend Day", shortLabel: "DIV", type: "dividend", description: "Collect cash dividends on every share in your portfolio." },
+  { index: 3, label: "Dividend Day", shortLabel: "DIV", type: "dividend", description: "Collect cash dividends on every long share in your portfolio." },
   { index: 4, label: "Ticker Tape", shortLabel: "NEWS", type: "news", description: "Breaking 1970 Wall Street wire shakes up the market." },
   { index: 5, label: "Floor Trade", shortLabel: "TRADE", type: "trade", description: "Buy, sell, or short any stock with zero commission." },
   { index: 6, label: "Broker Desk", shortLabel: "LOAN", type: "broker", description: "Borrow or repay $2,000 margin loans ($200 fee on trades here)." },
@@ -106,7 +137,7 @@ export const BOARD_SPACES: BoardSpace[] = [
   { index: 8, label: "Floor Trade", shortLabel: "TRADE", type: "trade", description: "Buy, sell, or short any stock with zero commission." },
   { index: 9, label: "Growth Boom", shortLabel: "TECH+", type: "sector_tech", description: "IBM, Alcoa, and Standard Oil surge on strong orders." },
   { index: 10, label: "Ticker Tape", shortLabel: "NEWS", type: "news", description: "Breaking 1970 Wall Street wire shakes up the market." },
-  { index: 11, label: "Dividend Day", shortLabel: "DIV", type: "dividend", description: "Collect cash dividends on every share in your portfolio." },
+  { index: 11, label: "Dividend Day", shortLabel: "DIV", type: "dividend", description: "Collect cash dividends on every long share you own." },
   { index: 12, label: "Cycle Shift", shortLabel: "CYCLE", type: "crossroads", description: "Wall Street sentiment shifts between Bull, Steady, and Bear." },
   { index: 13, label: "Floor Trade", shortLabel: "TRADE", type: "trade", description: "Buy, sell, or short any stock with zero commission." },
   { index: 14, label: "Industrial Rally", shortLabel: "AUTO+", type: "sector_auto", description: "GM, American Motors, and U.S. Steel rally on factory demand." },
@@ -117,7 +148,7 @@ export const BOARD_SPACES: BoardSpace[] = [
   { index: 19, label: "Bull Rally", shortLabel: "BULL+", type: "bull", description: "Strong Bull momentum lifts stocks across Wall Street." },
   { index: 20, label: "Broker Desk", shortLabel: "LOAN", type: "broker", description: "Borrow or repay $2,000 margin loans ($200 fee on trades here)." },
   { index: 21, label: "Ticker Tape", shortLabel: "NEWS", type: "news", description: "Breaking 1970 Wall Street wire shakes up the market." },
-  { index: 22, label: "Market Shakeout", shortLabel: "SWING", type: "shakeout", description: "High-volatility stocks swing wildly up or down." },
+  { index: 22, label: "Market Shakeout", shortLabel: "SWING", type: "shakeout", description: "High-volatility stocks swing sharply up or down." },
   { index: 23, label: "Closing Bell", shortLabel: "BONUS", type: "closing_bell", description: "Collect $300 floor stipend and trade commission-free." },
 ];
 
@@ -152,6 +183,7 @@ export interface StockMarketState {
   prevPrice: number;
   history: number[];
   splits: number;
+  reverseSplits: number;
 }
 
 export interface TickerEvent {
@@ -164,7 +196,7 @@ export interface TickerEvent {
 
 export interface GameConfig {
   mode: GameMode;
-  maxRounds: number;
+  maxRounds: number | null; // Monthly turns; null = Endless
   startingCash: number;
   targetWealth: number | null;
   seed: number;
@@ -175,7 +207,7 @@ export interface GameState {
   id: string;
   config: GameConfig;
   rngState: number;
-  round: number;
+  round: number; // 1 = Jan 1970, 2 = Feb 1970, ...
   currentPlayerIndex: number;
   phase: TurnPhase;
   marketCycle: MarketCycle;
@@ -183,6 +215,10 @@ export interface GameState {
   lastSpaceEvent: string | null;
   lastImpactKind: "none" | "bull" | "bear" | "split" | "dividend";
   stocks: Record<StockTicker, StockMarketState>;
+  indexDivisor: number;
+  indexValue: number;
+  prevIndexValue: number;
+  indexHistory: number[];
   players: PlayerState[];
   log: TickerEvent[];
   winnerId: string | null;
@@ -230,6 +266,57 @@ function emptyHoldings(): Record<StockTicker, number> {
   };
 }
 
+export function getPlayerNetShares(player: PlayerState, ticker: StockTicker): number {
+  const longShares = player.holdings[ticker] || 0;
+  if (longShares > 0) return longShares;
+  const shortShares = player.shorts[ticker]?.shares || 0;
+  if (shortShares > 0) return -shortShares;
+  return 0;
+}
+
+// Total value NOT including short positions (used for the 50% shorting limit)
+export function computeNonShortTotalValue(
+  player: PlayerState,
+  stocks: Record<StockTicker, StockMarketState>,
+): number {
+  let value = player.cash - player.loan;
+  for (const def of STOCK_DEFS) {
+    value += (player.holdings[def.ticker] || 0) * stocks[def.ticker].price;
+  }
+  return Math.round(value);
+}
+
+export function computeCurrentShortExposure(
+  player: PlayerState,
+  stocks: Record<StockTicker, StockMarketState>,
+): number {
+  let exposure = 0;
+  for (const def of STOCK_DEFS) {
+    const sh = player.shorts[def.ticker];
+    if (sh && sh.shares > 0) {
+      exposure += sh.shares * stocks[def.ticker].price;
+    }
+  }
+  return Math.round(exposure);
+}
+
+export function computeMaxShortExposure(
+  player: PlayerState,
+  stocks: Record<StockTicker, StockMarketState>,
+): number {
+  return Math.max(0, Math.floor(computeNonShortTotalValue(player, stocks) * 0.5));
+}
+
+export function computeRemainingShortCapacity(
+  player: PlayerState,
+  stocks: Record<StockTicker, StockMarketState>,
+): number {
+  return Math.max(
+    0,
+    computeMaxShortExposure(player, stocks) - computeCurrentShortExposure(player, stocks),
+  );
+}
+
 export function computePlayerNetWorth(
   player: PlayerState,
   stocks: Record<StockTicker, StockMarketState>,
@@ -241,7 +328,6 @@ export function computePlayerNetWorth(
     equity += (player.holdings[t] || 0) * price;
     const shortPos = player.shorts[t];
     if (shortPos && shortPos.shares > 0) {
-      // Short P&L: (entryPrice - currentPrice) * shares
       equity += (shortPos.entryPrice - price) * shortPos.shares;
     }
   }
@@ -259,6 +345,14 @@ export function computePortfolioValue(
   return Math.round(total);
 }
 
+function sumAllStockPrices(stocks: Record<StockTicker, StockMarketState>): number {
+  let total = 0;
+  for (const def of STOCK_DEFS) {
+    total += stocks[def.ticker].price;
+  }
+  return total;
+}
+
 export function createInitialGameState(
   setups: PlayerSetup[],
   config: GameConfig,
@@ -271,8 +365,14 @@ export function createInitialGameState(
       prevPrice: def.startPrice,
       history: [def.startPrice],
       splits: 0,
+      reverseSplits: 0,
     };
   }
+
+  // DJIA-style price-weighted index scaled to start cleanly at 1000.00 for the current stock count
+  const initialSum = sumAllStockPrices(stocks);
+  const initialDivisor = initialSum / 1000;
+  const initialIndex = Number((initialSum / initialDivisor).toFixed(2));
 
   const players: PlayerState[] = clampedSetups.map((s, i) => ({
     id: s.id,
@@ -304,16 +404,20 @@ export function createInitialGameState(
     phase: "roll",
     marketCycle: "normal",
     lastDice: null,
-    lastSpaceEvent: "Opening Bell on Wall Street! Roll the dice to start Round 1.",
+    lastSpaceEvent: `Opening Bell — ${formatGameMonth(1)}! Roll the dice to start trading.`,
     lastImpactKind: "none",
     stocks,
+    indexDivisor: initialDivisor,
+    indexValue: initialIndex,
+    prevIndexValue: initialIndex,
+    indexHistory: [initialIndex],
     players,
     log: [
       {
         id: "init-0",
         round: 1,
-        headline: "NYSE Opening Bell — 1970",
-        detail: `${players.length} traders take the floor with $${config.startingCash.toLocaleString()} each.`,
+        headline: `NYSE Opening Bell — ${formatGameMonth(1)}`,
+        detail: `${players.length} traders take the floor with $${config.startingCash.toLocaleString()} each. WS-${STOCK_DEFS.length} Index opens at ${initialIndex.toFixed(2)}.`,
         kind: "info",
       },
     ],
@@ -336,7 +440,7 @@ const NEWS_CARDS: NewsCard[] = [
     headline: "IBM Unveils System/370 Mainframe",
     detail: "Tech and metals rally sharply on Wall Street.",
     kind: "bull",
-    apply: (cycle) => ({ cycle, deltas: { IBM: 20, AA: 10, T: 5 } }),
+    apply: (cycle) => ({ cycle, deltas: { IBM: 18, AA: 8, T: 4 } }),
   },
   {
     headline: "Federal Reserve Cuts Discount Rate",
@@ -344,20 +448,20 @@ const NEWS_CARDS: NewsCard[] = [
     kind: "bull",
     apply: () => ({
       cycle: "bull",
-      deltas: { AA: 10, AMO: 10, T: 5, GM: 10, IBM: 15, MYG: 5, NG: 10, SO: 10, TY: 5, X: 10 },
+      deltas: { AA: 7, AMO: 8, T: 4, GM: 8, IBM: 12, MYG: 5, NG: 7, SO: 8, TY: 4, X: 7 },
     }),
   },
   {
     headline: "Steelworkers Threaten Strike",
     detail: "Heavy industry and autos stumble on labor fears.",
     kind: "bear",
-    apply: (cycle) => ({ cycle, deltas: { X: -15, GM: -10, AMO: -10, NG: -5 } }),
+    apply: (cycle) => ({ cycle, deltas: { X: -13, GM: -9, AMO: -11, NG: -6 } }),
   },
   {
     headline: "North Slope Oil Gusher Confirmed",
-    detail: "Standard Oil jumps $20; industrial supply firms rise.",
+    detail: "Standard Oil jumps $16; industrial supply firms rise.",
     kind: "bull",
-    apply: (cycle) => ({ cycle, deltas: { SO: 20, X: 5, AA: 5 } }),
+    apply: (cycle) => ({ cycle, deltas: { SO: 16, X: 4, AA: 5 } }),
   },
   {
     headline: "Tight Credit & Inflation Jitters",
@@ -365,92 +469,171 @@ const NEWS_CARDS: NewsCard[] = [
     kind: "bear",
     apply: () => ({
       cycle: "bear",
-      deltas: { IBM: -15, AMO: -10, NG: -10, GM: -10, X: -10, AA: -5 },
+      deltas: { IBM: -14, AMO: -12, NG: -11, GM: -9, X: -9, AA: -6 },
     }),
   },
   {
     headline: "Housing Starts Hit Record High",
     detail: "National Gypsum and Maytag surge on suburban boom.",
     kind: "bull",
-    apply: (cycle) => ({ cycle, deltas: { NG: 15, MYG: 15, AA: 10 } }),
+    apply: (cycle) => ({ cycle, deltas: { NG: 13, MYG: 11, AA: 8 } }),
   },
   {
     headline: "Detroit Compact Car Price War",
     detail: "American Motors jumps on Gremlin buzz; GM dips.",
     kind: "news",
-    apply: (cycle) => ({ cycle, deltas: { AMO: 15, GM: -10, X: 5 } }),
+    apply: (cycle) => ({ cycle, deltas: { AMO: 12, GM: -8, X: 3 } }),
   },
   {
     headline: "Defensive Flight to Blue Chips",
     detail: "AT&T and Tri-Continental climb while speculative names slide.",
     kind: "news",
-    apply: (cycle) => ({ cycle, deltas: { T: 15, TY: 10, MYG: 5, AMO: -10, NG: -10 } }),
+    apply: (cycle) => ({ cycle, deltas: { T: 11, TY: 8, MYG: 4, AMO: -11, NG: -9 } }),
   },
   {
     headline: "Wall Street Merger Mania",
     detail: "Takeover rumors lift mid-caps and cyclicals across the board.",
     kind: "bull",
-    apply: (cycle) => ({ cycle, deltas: { MYG: 10, NG: 15, AA: 10, TY: 10, AMO: 10 } }),
+    apply: (cycle) => ({ cycle, deltas: { MYG: 9, NG: 12, AA: 8, TY: 7, AMO: 9 } }),
   },
   {
     headline: "Margin Call Squeeze on the Floor",
     detail: "High-flyers drop sharply as leveraged accounts liquidate.",
     kind: "bear",
-    apply: (cycle) => ({ cycle, deltas: { IBM: -20, SO: -10, GM: -10, AA: -10 } }),
+    apply: (cycle) => ({ cycle, deltas: { IBM: -17, SO: -11, GM: -9, AA: -8, AMO: -9 } }),
   },
 ];
 
-function roundToFive(n: number): number {
-  return Math.max(10, Math.round(n / 5) * 5);
+// Smallest price increment is $1, clamped to >= $1 (hitting $1 triggers a reverse split)
+function clampDollarPrice(n: number): number {
+  return Math.max(1, Math.round(n));
 }
 
-function applyPriceDeltasAndSplits(
-  stocks: Record<StockTicker, StockMarketState>,
-  players: PlayerState[],
-  deltas: Partial<Record<StockTicker, number>>,
-  round: number,
-  log: TickerEvent[],
-): { splitOccurred: boolean } {
-  let splitOccurred = false;
+const REVERSE_SPLIT_FACTORS = [5, 8, 10, 12, 15, 20] as const;
 
+function applyPriceDeltasSplitsAndIndex(
+  state: GameState,
+  deltas: Partial<Record<StockTicker, number>>,
+  rngStart: number,
+): { splitOccurred: boolean; reverseSplitOccurred: boolean; rng: number } {
+  let rng = rngStart;
+  let splitOccurred = false;
+  let reverseSplitOccurred = false;
+
+  // Step 1: Apply $1-increment price moves first
   for (const def of STOCK_DEFS) {
     const t = def.ticker;
-    const st = stocks[t];
+    const st = state.stocks[t];
     st.prevPrice = st.price;
     const delta = deltas[t] ?? 0;
-    let nextPrice = roundToFive(st.price + delta);
+    st.price = clampDollarPrice(st.price + delta);
+  }
 
-    if (nextPrice >= 150) {
-      // Classic 1970 Avalon Hill 2-for-1 Stock Split!
-      nextPrice = roundToFive(nextPrice / 2);
-      st.splits += 1;
-      splitOccurred = true;
-      for (const p of players) {
+  // Record pre-split sum for exact DJIA divisor adjustment
+  const sumBeforeSplits = sumAllStockPrices(state.stocks);
+  let anyDivisorEvent = false;
+
+  // Step 2: Check for Reverse Splits (at $1) and Random Forward Splits (> $100)
+  for (const def of STOCK_DEFS) {
+    const t = def.ticker;
+    const st = state.stocks[t];
+
+    if (st.price <= 1) {
+      // Dynamic reverse split at $1; lowest reverse split ratio is 1:20 (1 new share per 20 held)
+      let rv: number;
+      [rv, rng] = nextRandom(rng);
+      const factor = REVERSE_SPLIT_FACTORS[Math.floor(rv * REVERSE_SPLIT_FACTORS.length)];
+      const newPrice = Math.ceil(st.price * factor);
+      st.price = newPrice;
+      st.reverseSplits = (st.reverseSplits ?? 0) + 1;
+      reverseSplitOccurred = true;
+      anyDivisorEvent = true;
+
+      for (const p of state.players) {
         if (p.holdings[t] > 0) {
-          p.holdings[t] *= 2;
-          p.avgCost[t] = Math.round(p.avgCost[t] / 2);
-          p.splitsCaught += 1;
+          // Round fractional shares UP on reverse split
+          p.holdings[t] = Math.ceil(p.holdings[t] / factor);
+          p.avgCost[t] = Math.ceil(p.avgCost[t] * factor);
         }
         const sh = p.shorts[t];
         if (sh && sh.shares > 0) {
-          sh.shares *= 2;
-          sh.entryPrice = Math.round(sh.entryPrice / 2);
+          sh.shares = Math.ceil(sh.shares / factor);
+          sh.entryPrice = Math.ceil(sh.entryPrice * factor);
         }
       }
-      log.unshift({
-        id: `split-${round}-${t}-${log.length}`,
-        round,
-        headline: `2-FOR-1 SPLIT: ${def.name} (${t})!`,
-        detail: `Hit $150! Price splits to $${nextPrice} and all shareholders' shares double.`,
-        kind: "split",
+
+      state.log.unshift({
+        id: `rsplit-${state.round}-${t}-${state.log.length}`,
+        round: state.round,
+        headline: `1:${factor} REVERSE SPLIT: ${def.name} (${t})`,
+        detail: `Hit $1! Consolidated 1:${factor} to $${newPrice}/sh (fractional shares rounded up).`,
+        kind: "bear",
       });
+    } else if (st.price > 100) {
+      // Random forward stock split above $100 (can sit above $100 for multiple months)
+      const splitChance =
+        st.price >= 161 ? 0.65 : st.price >= 136 ? 0.45 : st.price >= 116 ? 0.30 : 0.18;
+      let chanceRoll: number;
+      [chanceRoll, rng] = nextRandom(rng);
+
+      if (chanceRoll < splitChance) {
+        let ratioRoll: number;
+        [ratioRoll, rng] = nextRandom(rng);
+        // Lowest split ratio is 2:1; dynamic 2:1, 3:1, or 4:1
+        const ratio =
+          st.price >= 165 && ratioRoll < 0.25
+            ? 4
+            : st.price >= 130 && ratioRoll < 0.40
+              ? 3
+              : 2;
+
+        const oldPrice = st.price;
+        // If stock split leaves price with a decimal, round UP
+        const newPrice = Math.ceil(oldPrice / ratio);
+        st.price = newPrice;
+        st.splits += 1;
+        splitOccurred = true;
+        anyDivisorEvent = true;
+
+        for (const p of state.players) {
+          if (p.holdings[t] > 0) {
+            p.holdings[t] *= ratio;
+            p.avgCost[t] = Math.ceil(p.avgCost[t] / ratio);
+            p.splitsCaught += 1;
+          }
+          const sh = p.shorts[t];
+          if (sh && sh.shares > 0) {
+            sh.shares *= ratio;
+            sh.entryPrice = Math.ceil(sh.entryPrice / ratio);
+          }
+        }
+
+        state.log.unshift({
+          id: `split-${state.round}-${t}-${state.log.length}`,
+          round: state.round,
+          headline: `${ratio}:1 SPLIT: ${def.name} (${t})!`,
+          detail: `Split from $${oldPrice} to $${newPrice} (rounded up); shares multiplied ${ratio}x.`,
+          kind: "split",
+        });
+      }
     }
 
-    st.price = nextPrice;
-    st.history = [...st.history.slice(-19), nextPrice];
+    st.history = [...st.history.slice(-19), st.price];
   }
 
-  return { splitOccurred };
+  // Step 3: Update DJIA-style market index (with exact Dow Divisor adjustment on splits)
+  const sumAfterSplits = sumAllStockPrices(state.stocks);
+  state.prevIndexValue = state.indexValue;
+
+  if (anyDivisorEvent && sumBeforeSplits > 0 && sumAfterSplits > 0) {
+    state.indexDivisor = state.indexDivisor * (sumAfterSplits / sumBeforeSplits);
+  }
+
+  const nextIndex = Number((sumAfterSplits / Math.max(0.0001, state.indexDivisor)).toFixed(2));
+  state.indexValue = nextIndex;
+  state.indexHistory = [...state.indexHistory.slice(-23), nextIndex];
+
+  return { splitOccurred, reverseSplitOccurred, rng };
 }
 
 function payDividendsToPlayer(
@@ -464,7 +647,7 @@ function payDividendsToPlayer(
   for (const t of list) {
     const shares = player.holdings[t] || 0;
     if (shares <= 0) continue;
-    if (stocks[t].price <= 10) continue; // Distressed company suspends dividend
+    if (stocks[t].price <= 5) continue; // Distressed company suspends dividend
     total += shares * STOCK_MAP[t].dividend * multiplier;
   }
   if (total > 0) {
@@ -477,6 +660,7 @@ function payDividendsToPlayer(
 function cloneState(state: GameState): GameState {
   return {
     ...state,
+    indexHistory: [...state.indexHistory],
     stocks: Object.fromEntries(
       STOCK_DEFS.map((s) => [
         s.ticker,
@@ -516,21 +700,27 @@ export function rollDiceAndAdvance(state: GameState): GameState {
   const passedStart = oldPos + totalRoll >= BOARD_SPACES.length;
   player.position = newPos;
 
-  // Base market tick on every roll (Avalon Hill Stock Price Chart feel)
+  // Base market tick on every monthly roll ($1 minimum increment)
   const baseDeltas: Partial<Record<StockTicker, number>> = {};
   for (const def of STOCK_DEFS) {
-    let rv: number;
-    [rv, rng] = nextRandom(rng);
+    let dirRoll: number;
+    let magRoll: number;
+    [dirRoll, rng] = nextRandom(rng);
+    [magRoll, rng] = nextRandom(rng);
+
     const cycleBias =
-      next.marketCycle === "bull" ? 0.62 : next.marketCycle === "bear" ? 0.36 : 0.5;
-    const step =
-      def.volatility === "high" ? 10 : def.volatility === "medium" ? 5 : 5;
-    if (rv < cycleBias - 0.14) {
+      next.marketCycle === "bull" ? 0.63 : next.marketCycle === "bear" ? 0.35 : 0.5;
+    const maxStep =
+      def.volatility === "high" ? 13 : def.volatility === "medium" ? 8 : 5;
+    const step = Math.max(1, Math.floor(magRoll * maxStep) + 1);
+
+    if (dirRoll < cycleBias - 0.1) {
       baseDeltas[def.ticker] = step;
-    } else if (rv > cycleBias + 0.22) {
+    } else if (dirRoll > cycleBias + 0.15) {
       baseDeltas[def.ticker] = -step;
     } else {
-      baseDeltas[def.ticker] = 0;
+      // Subtle $1-$2 drift
+      baseDeltas[def.ticker] = dirRoll < cycleBias ? 1 : -1;
     }
   }
 
@@ -551,7 +741,6 @@ export function rollDiceAndAdvance(state: GameState): GameState {
     if (annualDiv > 0) impactKind = "dividend";
   }
 
-  // Space resolution
   const space = BOARD_SPACES[newPos];
   next.brokerFeeActive = space.type === "broker";
 
@@ -563,7 +752,6 @@ export function rollDiceAndAdvance(state: GameState): GameState {
         player.cash -= interest;
         player.loanInterestPaid += interest;
       }
-      // Shift market cycle
       let cr: number;
       [cr, rng] = nextRandom(rng);
       next.marketCycle = cr < 0.42 ? "bull" : cr < 0.76 ? "normal" : "bear";
@@ -575,7 +763,7 @@ export function rollDiceAndAdvance(state: GameState): GameState {
     }
     case "bull": {
       for (const def of STOCK_DEFS) {
-        baseDeltas[def.ticker] = (baseDeltas[def.ticker] ?? 0) + (def.volatility === "high" ? 15 : 10);
+        baseDeltas[def.ticker] = (baseDeltas[def.ticker] ?? 0) + (def.volatility === "high" ? 11 : 6);
       }
       notes.push(`${space.label}! Broad rally lifts stock prices across Wall Street.`);
       impactKind = "bull";
@@ -583,7 +771,7 @@ export function rollDiceAndAdvance(state: GameState): GameState {
     }
     case "bear": {
       for (const def of STOCK_DEFS) {
-        baseDeltas[def.ticker] = (baseDeltas[def.ticker] ?? 0) - (def.volatility === "high" ? 15 : 10);
+        baseDeltas[def.ticker] = (baseDeltas[def.ticker] ?? 0) - (def.volatility === "high" ? 12 : 7);
       }
       notes.push(`${space.label}! Sellers pressure the tape — dip-buying & short profits!`);
       impactKind = "bear";
@@ -610,17 +798,17 @@ export function rollDiceAndAdvance(state: GameState): GameState {
       break;
     }
     case "sector_tech": {
-      baseDeltas.IBM = (baseDeltas.IBM ?? 0) + 15;
-      baseDeltas.AA = (baseDeltas.AA ?? 0) + 10;
-      baseDeltas.SO = (baseDeltas.SO ?? 0) + 10;
+      baseDeltas.IBM = (baseDeltas.IBM ?? 0) + 12;
+      baseDeltas.AA = (baseDeltas.AA ?? 0) + 8;
+      baseDeltas.SO = (baseDeltas.SO ?? 0) + 8;
       notes.push("Growth Boom! IBM, Alcoa, and Standard Oil surge.");
       impactKind = "bull";
       break;
     }
     case "sector_auto": {
-      baseDeltas.GM = (baseDeltas.GM ?? 0) + 15;
-      baseDeltas.AMO = (baseDeltas.AMO ?? 0) + 15;
-      baseDeltas.X = (baseDeltas.X ?? 0) + 10;
+      baseDeltas.GM = (baseDeltas.GM ?? 0) + 10;
+      baseDeltas.AMO = (baseDeltas.AMO ?? 0) + 11;
+      baseDeltas.X = (baseDeltas.X ?? 0) + 7;
       notes.push("Industrial Rally! GM, American Motors, and U.S. Steel advance.");
       impactKind = "bull";
       break;
@@ -641,10 +829,10 @@ export function rollDiceAndAdvance(state: GameState): GameState {
         if (def.volatility === "high") {
           let sr: number;
           [sr, rng] = nextRandom(rng);
-          baseDeltas[def.ticker] = sr > 0.45 ? 15 : -15;
+          baseDeltas[def.ticker] = (baseDeltas[def.ticker] ?? 0) + (sr > 0.45 ? 12 : -14);
         }
       }
-      notes.push("Market Shakeout! High-volatility stocks swing +/-$15.");
+      notes.push("Market Shakeout! High-volatility stocks swing sharply.");
       impactKind = "bear";
       break;
     }
@@ -678,18 +866,14 @@ export function rollDiceAndAdvance(state: GameState): GameState {
     }
   }
 
-  const { splitOccurred } = applyPriceDeltasAndSplits(
-    next.stocks,
-    next.players,
-    baseDeltas,
-    next.round,
-    next.log,
-  );
-  if (splitOccurred) {
+  const splitResult = applyPriceDeltasSplitsAndIndex(next, baseDeltas, rng);
+  rng = splitResult.rng;
+  if (splitResult.splitOccurred) {
     impactKind = "split";
+  } else if (splitResult.reverseSplitOccurred) {
+    impactKind = "bear";
   }
 
-  // Update peak net worths
   for (const p of next.players) {
     const nw = computePlayerNetWorth(p, next.stocks);
     if (nw > p.peakNetWorth) p.peakNetWorth = nw;
@@ -704,7 +888,7 @@ export function rollDiceAndAdvance(state: GameState): GameState {
   next.log.unshift({
     id: `roll-${next.round}-${player.id}-${next.log.length}`,
     round: next.round,
-    headline: `${player.name} rolled ${d1}+${d2}=${totalRoll} -> ${space.label}`,
+    headline: `${formatGameMonth(next.round)} · ${player.name} rolled ${d1}+${d2}=${totalRoll} -> ${space.label}`,
     detail: summary,
     kind:
       impactKind === "split"
@@ -763,10 +947,12 @@ export function executeTrade(state: GameState, action: TradeAction): GameState {
     return next;
   }
 
-  const shares = Math.max(10, Math.floor(action.shares / 10) * 10);
+  const shares = Math.max(1, Math.floor(action.shares));
   const price = next.stocks[action.ticker].price;
 
   if (action.type === "buy") {
+    // Cannot buy while holding a short position on this stock
+    if ((player.shorts[action.ticker]?.shares ?? 0) > 0) return state;
     const cost = shares * price + fee;
     if (player.cash < cost) return state;
     const prevShares = player.holdings[action.ticker] || 0;
@@ -778,7 +964,7 @@ export function executeTrade(state: GameState, action: TradeAction): GameState {
     next.log.unshift({
       id: `buy-${next.round}-${player.id}-${next.log.length}`,
       round: next.round,
-      headline: `${player.name} bought ${shares} ${action.ticker} @ $${price}`,
+      headline: `${player.name} bought +${shares} ${action.ticker} @ $${price}`,
       detail: `Spent $${cost.toLocaleString()}${fee ? " (incl. $200 broker fee)" : ""}.`,
       kind: "trade",
     });
@@ -810,12 +996,16 @@ export function executeTrade(state: GameState, action: TradeAction): GameState {
   }
 
   if (action.type === "short") {
-    // Require 50% cash collateral cushion so players can't infinitely short
-    const collateral = Math.round(shares * price * 0.5) + fee;
-    if (player.cash < collateral) return state;
+    // Cannot short while holding a long position on this stock
+    if ((player.holdings[action.ticker] || 0) > 0) return state;
+    if (player.cash < fee) return state;
+
+    // 50% of total value (excluding short positions) cap
+    const remainingCapacity = computeRemainingShortCapacity(player, next.stocks);
+    if (shares * price > remainingCapacity) return state;
+
     const existing = player.shorts[action.ticker];
     const totalShares = (existing?.shares ?? 0) + shares;
-    if (totalShares > 200) return state;
     const weightedEntry = existing
       ? Math.round((existing.shares * existing.entryPrice + shares * price) / totalShares)
       : price;
@@ -825,8 +1015,8 @@ export function executeTrade(state: GameState, action: TradeAction): GameState {
     next.log.unshift({
       id: `short-${next.round}-${player.id}-${next.log.length}`,
       round: next.round,
-      headline: `${player.name} shorted ${shares} ${action.ticker} @ $${price}`,
-      detail: `Profits if ${action.ticker} drops below $${weightedEntry}.`,
+      headline: `${player.name} shorted -${shares} ${action.ticker} @ $${price}`,
+      detail: `Short position: -${totalShares} sh @ $${weightedEntry} (profits below $${weightedEntry}).`,
       kind: "trade",
     });
     return next;
@@ -860,16 +1050,32 @@ export function executeTrade(state: GameState, action: TradeAction): GameState {
   return state;
 }
 
+export function finishGameNow(state: GameState): GameState {
+  if (state.phase === "finished") return state;
+  const next = cloneState(state);
+  next.phase = "finished";
+  const ranked = [...next.players].sort(
+    (a, b) => computePlayerNetWorth(b, next.stocks) - computePlayerNetWorth(a, next.stocks),
+  );
+  next.winnerId = ranked[0]?.id ?? null;
+  next.log.unshift({
+    id: `finish-now-${next.round}`,
+    round: next.round,
+    headline: `Closing Bell (${formatGameMonth(next.round)})! ${ranked[0]?.name ?? "Winner"} leads Wall Street!`,
+    detail: `Winning Net Worth: $${computePlayerNetWorth(ranked[0], next.stocks).toLocaleString()}.`,
+    kind: "split",
+  });
+  return next;
+}
+
 export function endPlayerTurn(state: GameState): GameState {
   if (state.phase !== "trade") return state;
   const next = cloneState(state);
 
-  // Update peak net worth
   const curr = next.players[next.currentPlayerIndex];
   const currNw = computePlayerNetWorth(curr, next.stocks);
   if (currNw > curr.peakNetWorth) curr.peakNetWorth = currNw;
 
-  // Check target wealth victory
   if (next.config.targetWealth && currNw >= next.config.targetWealth) {
     next.phase = "finished";
     next.winnerId = curr.id;
@@ -877,7 +1083,7 @@ export function endPlayerTurn(state: GameState): GameState {
       id: `win-${next.round}-${curr.id}`,
       round: next.round,
       headline: `${curr.name} hits $${next.config.targetWealth.toLocaleString()} Target!`,
-      detail: `Final Net Worth: $${currNw.toLocaleString()}.`,
+      detail: `Final Net Worth: $${currNw.toLocaleString()} (${formatGameMonth(next.round)}).`,
       kind: "split",
     });
     return next;
@@ -885,7 +1091,7 @@ export function endPlayerTurn(state: GameState): GameState {
 
   const nextIndex = (next.currentPlayerIndex + 1) % next.players.length;
   if (nextIndex === 0) {
-    if (next.round >= next.config.maxRounds) {
+    if (next.config.maxRounds !== null && next.round >= next.config.maxRounds) {
       next.phase = "finished";
       const ranked = [...next.players].sort(
         (a, b) =>
@@ -895,7 +1101,7 @@ export function endPlayerTurn(state: GameState): GameState {
       next.log.unshift({
         id: `finish-${next.round}`,
         round: next.round,
-        headline: `Final Closing Bell! ${ranked[0]?.name ?? "Winner"} takes Wall Street!`,
+        headline: `Final Closing Bell (${formatGameMonth(next.round)})! ${ranked[0]?.name ?? "Winner"} takes Wall Street!`,
         detail: `Winning Net Worth: $${computePlayerNetWorth(ranked[0], next.stocks).toLocaleString()}.`,
         kind: "split",
       });
@@ -943,19 +1149,19 @@ export function diagnosePlayerRun(state: GameState, playerId: string): RunDiagno
       headline: `Wall Street Champion! #1 of ${ranked.length}`,
       keyInsight:
         player.splitsCaught > 0
-          ? `You caught ${player.splitsCaught} 2-for-1 stock split${player.splitsCaught > 1 ? "s" : ""} and collected $${player.totalDividends.toLocaleString()} in dividends.`
+          ? `You caught ${player.splitsCaught} stock split${player.splitsCaught > 1 ? "s" : ""} and collected $${player.totalDividends.toLocaleString()} in dividends.`
           : `Disciplined trading delivered ${profitPct >= 0 ? "+" : ""}${profitPct}% return with $${player.totalDividends.toLocaleString()} in dividends.`,
-      counterStrategy: "Step up CPU difficulty to Shark or Tycoon, or try the Daily Wall Street Challenge.",
+      counterStrategy: "Step up CPU difficulty to Shark or Tycoon, or try a 5-year run.",
     };
   }
 
   const gap = leaderNw - netWorth;
   let keyInsight = `Finished #${rank} ($${gap.toLocaleString()} behind ${leader.name}).`;
-  let counterStrategy = "Buy stocks approaching $150 for 2-for-1 splits and harvest dividends early.";
+  let counterStrategy = "Hold stocks above $100 for random splits (2:1+) and harvest dividends early.";
 
   if (player.cash > netWorth * 0.55) {
     keyInsight = `Too much idle cash ($${player.cash.toLocaleString()} uninvested) missed compounding gains.`;
-    counterStrategy = "Deploy 70%+ of your cash by Round 2 into Blue Chips (T, SO, IBM) to capture dividends and rallies.";
+    counterStrategy = "Deploy 70%+ of your cash early into Blue Chips (T, SO, IBM) to capture dividends and rallies.";
   } else if (player.loanInterestPaid >= 600 || player.loan >= 4000) {
     keyInsight = `Margin loan drag ($${player.loanInterestPaid.toLocaleString()} paid in interest) eroded your returns.`;
     counterStrategy = "Only borrow margin during Bull Cycles, and repay loans before passing Exchange Bell.";
@@ -963,8 +1169,8 @@ export function diagnosePlayerRun(state: GameState, playerId: string): RunDiagno
     keyInsight = `Low dividend income ($${player.totalDividends.toLocaleString()}) left free cash on the table.`;
     counterStrategy = "Hold AT&T ($5/sh) or Standard Oil ($4/sh) to collect steady cash on every Dividend Day.";
   } else if (leader.splitsCaught > player.splitsCaught) {
-    keyInsight = `${leader.name} caught ${leader.splitsCaught} 2-for-1 stock split(s) to pull ahead.`;
-    counterStrategy = "Watch high-priced stocks above $115 — riding a 2-for-1 split doubles your share count.";
+    keyInsight = `${leader.name} caught ${leader.splitsCaught} stock split(s) above $100 to pull ahead.`;
+    counterStrategy = "Watch stocks trading above $100 — they split randomly at 2:1 or higher!";
   }
 
   return {

@@ -15,7 +15,7 @@ export interface RoomStatePayload {
   hostKey: string;
   status: "lobby" | "playing" | "finished";
   isPublic: boolean;
-  maxRounds: number;
+  maxRounds: number | null;
   targetWealth: number | null;
   seats: RoomSeat[];
   game: GameState | null;
@@ -28,7 +28,7 @@ export interface RoomSummary {
   seatCount: number;
   humanCount: number;
   maxPlayers: number;
-  maxRounds: number;
+  maxRounds: number | null;
   round: number;
   hostName: string;
   updatedAt: string;

@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
   const netWorth = Math.round(Number(body.netWorth ?? 0));
   const profitPct = Number(body.profitPct ?? 0);
   const playersCount = Math.min(12, Math.max(2, Math.round(Number(body.playersCount ?? 4))));
-  const rounds = Math.min(30, Math.max(5, Math.round(Number(body.rounds ?? 10))));
+  const rounds = Math.min(600, Math.max(1, Math.round(Number(body.rounds ?? 12))));
   const won = Boolean(body.won);
   const rawDateKey = typeof body.dateKey === "string" ? body.dateKey.trim() : "";
 
