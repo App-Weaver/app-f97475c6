@@ -16,14 +16,23 @@ export interface CpuSeatConfig {
   color: string;
 }
 
+export interface SavedEndlessMeta {
+  savedAt: string;
+  round: number;
+  netWorth: number;
+  playersCount: number;
+}
+
 interface SoloSetupPanelProps {
   cpus: CpuSeatConfig[];
-  maxRounds: number | null; // Monthly turns; null = Endless
+  maxRounds: number | null; // Monthly turns; null = Endless (local only)
   targetWealth: number | null;
+  savedEndlessMeta?: SavedEndlessMeta | null;
   onChangeCpus: (next: CpuSeatConfig[]) => void;
   onChangeMaxRounds: (rounds: number | null) => void;
   onChangeTargetWealth: (target: number | null) => void;
   onStartGame: () => void;
+  onResumeEndless?: () => void;
 }
 
 const DIFFICULTIES: CpuDifficulty[] = ["rookie", "broker", "shark", "tycoon"];
@@ -40,10 +49,12 @@ export function SoloSetupPanel({
   cpus,
   maxRounds,
   targetWealth,
+  savedEndlessMeta,
   onChangeCpus,
   onChangeMaxRounds,
   onChangeTargetWealth,
   onStartGame,
+  onResumeEndless,
 }: SoloSetupPanelProps) {
   const [customYears, setCustomYears] = useState("3");
 
@@ -287,6 +298,28 @@ export function SoloSetupPanel({
           </div>
         ))}
       </div>
+
+      {savedEndlessMeta && onResumeEndless && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/45 bg-amber-950/35 px-3 py-2.5">
+          <div className="text-xs">
+            <div className="font-bold text-amber-200">Saved Local Endless Game</div>
+            <div className="font-mono text-[11px] text-slate-300">
+              Month {savedEndlessMeta.round} · {savedEndlessMeta.playersCount}P · $
+              {savedEndlessMeta.netWorth.toLocaleString(undefined, {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onResumeEndless}
+            className="min-h-[40px] rounded-xl bg-amber-500 px-3.5 text-xs font-black text-slate-950 transition hover:bg-amber-400 active:scale-95"
+          >
+            Resume Endless
+          </button>
+        </div>
+      )}
 
       <button
         type="button"

@@ -1,7 +1,12 @@
 "use client";
 
 import {
+  INDEX_NAME,
   STOCK_DEFS,
+  computeMarketCap,
+  formatMarketCap,
+  formatMoney,
+  roundCent,
   type GameState,
   type PlayerState,
   type StockTicker,
@@ -58,25 +63,25 @@ export function StockTickerBoard({
   onQuickCover,
 }: StockTickerBoardProps) {
   const fee = game.brokerFeeActive ? 200 : 0;
-  const indexDelta = Number((game.indexValue - game.prevIndexValue).toFixed(2));
+  const indexDelta = roundCent(game.indexValue - game.prevIndexValue);
   const indexPct =
     game.prevIndexValue > 0 ? ((indexDelta / game.prevIndexValue) * 100).toFixed(2) : "0.00";
 
   return (
     <div className="space-y-2.5">
-      {/* DJIA-Style Wall Street 10 Index Banner */}
+      {/* Dow Jones-Style Index Banner ("Jones 20", starts at 100.00) */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-gradient-to-r from-[#0e1e24] via-[#0c181f] to-[#0d1d1c] px-3 py-2.5 shadow-lg">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-black text-amber-300">
-              WS-{STOCK_DEFS.length} INDEX
+              {INDEX_NAME.toUpperCase()}
             </span>
             <span className="text-[11px] font-semibold text-slate-300">
               Dow-Style {STOCK_DEFS.length}-Stock Average
             </span>
           </div>
           <div className="mt-0.5 font-mono text-[10px] text-slate-400">
-            Divisor {game.indexDivisor.toFixed(4)} · Auto-adjusted on splits &amp; reverse splits
+            Divisor {game.indexDivisor.toFixed(4)} · Split-adjusted · Quarterly EPS &amp; Dividends
           </div>
         </div>
 
@@ -106,37 +111,36 @@ export function StockTickerBoard({
         </div>
       </div>
 
-      {/* 10 Classic 1970 Stocks */}
-      <div className="rounded-2xl border border-slate-800 bg-[#0c161c] p-2.5 shadow-lg sm:p-3">
-        <div className="mb-2 flex items-center justify-between gap-2 px-1">
-          <div className="flex items-center gap-2">
-            <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-amber-300">
-              NYSE 1970 Price Board
-            </h2>
-            {game.brokerFeeActive && (
-              <span className="rounded bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-amber-300">
-                $200 Broker Fee
-              </span>
-            )}
-          </div>
-          <span className="font-mono text-[10px] text-slate-400">
-            Split &gt;$100 · Rev Split @$1
+      {/* 20-Stock Board */}
+      <div className="rounded-2xl border border-emerald-950/90 bg-[#0b151a] p-2.5 shadow-lg sm:p-3">
+        <div className="mb-2 flex items-center justify-between px-1">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-amber-300">
+            NYSE 1970 Tape ({STOCK_DEFS.length} Stocks)
+          </h2>
+          <span className="font-mono text-[11px] text-slate-400">
+            $0.01 ticks · Split &gt;$100 · Rev Split ≤$1
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+        <div className="max-h-[560px] space-y-1.5 overflow-y-auto pr-0.5">
           {STOCK_DEFS.map((def) => {
             const st = game.stocks[def.ticker];
-            const delta = st.price - st.prevPrice;
+            const delta = roundCent(st.price - st.prevPrice);
+            const isSelected = selectedTicker === def.ticker;
             const held = humanPlayer?.holdings[def.ticker] ?? 0;
             const avgCost = humanPlayer?.avgCost[def.ticker] ?? 0;
             const shortPos = humanPlayer?.shorts[def.ticker];
             const shortShares = shortPos?.shares ?? 0;
-            const isSelected = selectedTicker === def.ticker;
-            const aboveSplitThreshold = st.price > 100;
-            const nearReverseSplit = st.price <= 6;
             const canBuy10 =
-              canTrade && shortShares === 0 && (humanPlayer?.cash ?? 0) >= st.price * 10 + fee;
+              canTrade &&
+              humanPlayer !== undefined &&
+              shortShares === 0 &&
+              humanPlayer.cash >= roundCent(st.price * 10 + fee);
+            const aboveSplitThreshold = st.price > 100;
+            const inReverseZone = st.price <= 1;
+            const mktCap = computeMarketCap(st);
+            const longPnl = roundCent((st.price - avgCost) * held);
+            const shortPnl = shortPos ? roundCent((shortPos.entryPrice - st.price) * shortShares) : 0;
 
             return (
               <div
@@ -172,24 +176,42 @@ export function StockTickerBoard({
                         SPLIT?
                       </span>
                     )}
-                    {nearReverseSplit && (
+                    {inReverseZone && (
                       <span className="shrink-0 rounded bg-rose-500/20 px-1 py-0.5 font-mono text-[9px] font-bold text-rose-300">
-                        LOW
+                        ≤$1
                       </span>
                     )}
                   </div>
 
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-400">
-                    <span>Div ${def.dividend}/sh</span>
+                    <span>Cap {formatMarketCap(mktCap)}</span>
+                    <span>
+                      Div{" "}
+                      {st.dividend > 0 ? (
+                        <span className="font-mono text-slate-300">{formatMoney(st.dividend)}/sh</span>
+                      ) : (
+                        <span className="font-mono text-rose-400">None</span>
+                      )}
+                    </span>
+                    {st.lastEps !== null && (
+                      <span
+                        className={`font-mono ${
+                          st.lastEps >= 0 ? "text-emerald-300/90" : "text-rose-300/90"
+                        }`}
+                      >
+                        EPS {formatMoney(st.lastEps)}
+                      </span>
+                    )}
                     {held > 0 && (
                       <span className="font-mono font-semibold text-emerald-300">
-                        +{held}sh ({st.price >= avgCost ? "+" : ""}${(st.price - avgCost) * held})
+                        +{held}sh ({longPnl >= 0 ? "+" : ""}
+                        {formatMoney(longPnl)})
                       </span>
                     )}
                     {shortShares > 0 && shortPos && (
                       <span className="font-mono font-semibold text-rose-300">
-                        -{shortShares}sh ({shortPos.entryPrice >= st.price ? "+" : ""}$
-                        {(shortPos.entryPrice - st.price) * shortShares})
+                        -{shortShares}sh ({shortPnl >= 0 ? "+" : ""}
+                        {formatMoney(shortPnl)})
                       </span>
                     )}
                   </div>
@@ -198,9 +220,9 @@ export function StockTickerBoard({
                 <div className="flex items-center gap-2">
                   <MiniSparkline history={st.history} up={delta >= 0} />
 
-                  <div className="min-w-[54px] text-right">
+                  <div className="min-w-[62px] text-right">
                     <div className="font-mono text-sm font-black text-white">
-                      ${st.price}
+                      {formatMoney(st.price)}
                     </div>
                     <div
                       className={`font-mono text-[10px] font-bold ${
@@ -211,7 +233,7 @@ export function StockTickerBoard({
                             : "text-slate-500"
                       }`}
                     >
-                      {delta > 0 ? `+${delta}` : delta < 0 ? `${delta}` : "0"}
+                      {delta > 0 ? `+${delta.toFixed(2)}` : delta < 0 ? delta.toFixed(2) : "0.00"}
                     </div>
                   </div>
 

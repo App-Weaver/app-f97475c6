@@ -2,6 +2,7 @@ import {
   STOCK_DEFS,
   STOCK_MAP,
   computeRemainingShortCapacity,
+  roundCent,
   type CpuDifficulty,
   type GameState,
   type StockTicker,
@@ -50,39 +51,40 @@ function scoreStockForBuy(
 ): number {
   const def = STOCK_MAP[ticker];
   const st = state.stocks[ticker];
-  const yieldRatio = def.dividend / Math.max(1, st.price);
+  const yieldRatio = st.dividend / Math.max(0.01, st.price);
   const delta = st.price - st.prevPrice;
   const nearSplit = st.price >= 95;
+  const epsBonus = st.lastEps !== null ? (st.lastEps > 0 ? 8 : -10) : 0;
 
   if (difficulty === "rookie") {
     return rngVal * 50 + (delta > 0 ? 12 : -5);
   }
 
   if (difficulty === "broker") {
-    let score = yieldRatio * 420 + rngVal * 15;
+    let score = yieldRatio * 420 + rngVal * 15 + epsBonus * 0.5;
     if (def.volatility === "low") score += 10;
     if (st.price < def.startPrice && st.price > 10) score += 8;
     return score;
   }
 
   if (difficulty === "shark") {
-    let score = yieldRatio * 320 + rngVal * 10;
+    let score = yieldRatio * 320 + rngVal * 10 + epsBonus;
     if (state.marketCycle === "bull" && delta > 0) score += 18;
     if (state.marketCycle === "bear" && st.price < def.startPrice * 0.85 && st.price > 10) score += 22;
-    if (nearSplit) score += 20;
+    if (nearSplit) score += 18;
     if (def.volatility === "high" && state.marketCycle === "bull") score += 14;
     return score;
   }
 
-  // Tycoon: calculates expected value from >$100 split chance, dividend yield, cycle, and avoiding $1 crashes
-  let score = yieldRatio * 480 + rngVal * 6;
+  // Tycoon: calculates expected value from >$100 split chance, dynamic dividend yield, EPS, cycle, and avoiding <=$1 crashes
+  let score = yieldRatio * 480 + rngVal * 6 + epsBonus * 1.25;
   if (st.price > 100) {
-    score += 28; // Active split watch!
+    score += 24;
   } else if (st.price >= 88) {
-    score += 18;
+    score += 14;
   }
-  if (st.price <= 8) {
-    score -= 20; // Avoid reverse-split danger zone
+  if (st.price <= 5) {
+    score -= 22; // Avoid distressed / reverse-split zone
   } else if (st.price <= def.startPrice * 0.75) {
     score += 24;
   }
@@ -254,12 +256,12 @@ export function decideCpuTrades(state: GameState): TradeAction[] {
       const spendable = simCash - cashReserve - fee;
       if (spendable < candidate.price * 10) continue;
       const maxBudget =
-        picks === 0 && maxPicks > 1 ? Math.round(spendable * 0.65) : spendable;
+        picks === 0 && maxPicks > 1 ? roundCent(spendable * 0.65) : spendable;
       const lots = Math.floor(maxBudget / (candidate.price * 10));
       if (lots <= 0) continue;
       const shares = lots * 10;
       actions.push({ type: "buy", ticker: candidate.ticker, shares });
-      simCash -= shares * candidate.price + fee;
+      simCash = roundCent(simCash - (shares * candidate.price + fee));
       picks += 1;
     }
   }

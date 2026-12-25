@@ -13,7 +13,7 @@ interface OnlineLobbyPanelProps {
   loading: boolean;
   error: string | null;
   onRefreshRooms: () => void;
-  onCreateRoom: (opts: { roomName: string; maxRounds: number | null; isPublic: boolean }) => void;
+  onCreateRoom: (opts: { roomName: string; maxRounds: number; isPublic: boolean }) => void;
   onJoinRoom: (code: string) => void;
   onLeaveRoom: () => void;
   onAddCpu: (diff: CpuDifficulty) => void;
@@ -42,17 +42,15 @@ export function OnlineLobbyPanel({
 }: OnlineLobbyPanelProps) {
   const [joinCode, setJoinCode] = useState("");
   const [roomName, setRoomName] = useState(`${displayName.slice(0, 12)}'s Pit`);
-  const [durationMode, setDurationMode] = useState<"12" | "24" | "60" | "120" | "custom" | "endless">("12");
+  const [durationMode, setDurationMode] = useState<"12" | "24" | "60" | "120" | "custom">("12");
   const [customYears, setCustomYears] = useState("3");
   const [isPublic, setIsPublic] = useState(true);
   const [copied, setCopied] = useState(false);
 
-  const resolvedMaxRounds: number | null =
-    durationMode === "endless"
-      ? null
-      : durationMode === "custom"
-        ? Math.min(50, Math.max(1, Math.round(Number(customYears) || 3))) * 12
-        : Number(durationMode);
+  const resolvedMaxRounds: number =
+    durationMode === "custom"
+      ? Math.min(50, Math.max(1, Math.round(Number(customYears) || 3))) * 12
+      : Number(durationMode);
 
   if (activeRoom && activeRoom.status === "lobby") {
     const isHost = activeRoom.hostKey === playerKey;
@@ -248,7 +246,7 @@ export function OnlineLobbyPanel({
             value={durationMode}
             onChange={(e) =>
               setDurationMode(
-                e.target.value as "12" | "24" | "60" | "120" | "custom" | "endless",
+                e.target.value as "12" | "24" | "60" | "120" | "custom",
               )
             }
             className="min-h-[42px] rounded-xl border border-slate-700 bg-slate-950 px-3 font-mono text-xs text-white focus:border-emerald-500 focus:outline-none"
@@ -258,7 +256,6 @@ export function OnlineLobbyPanel({
             <option value="60">5 Years (60 Months)</option>
             <option value="120">10 Years (120 Months)</option>
             <option value="custom">Custom Years</option>
-            <option value="endless">Endless Mode</option>
           </select>
         </div>
 
@@ -320,11 +317,7 @@ export function OnlineLobbyPanel({
                   <div className="truncate text-sm font-bold text-white">{r.name}</div>
                   <div className="font-mono text-[11px] text-slate-400">
                     {r.code} · {r.seatCount}/{r.maxPlayers} seats ·{" "}
-                    {r.status === "lobby"
-                      ? "Open"
-                      : r.maxRounds === null
-                        ? `Mo ${r.round} (Endless)`
-                        : `Mo ${r.round}/${r.maxRounds}`}
+                    {r.status === "lobby" ? "Open" : `Mo ${r.round}/${r.maxRounds}`}
                   </div>
                 </div>
                 <button

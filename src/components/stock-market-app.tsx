@@ -5,11 +5,12 @@ import Link from "next/link";
 import { BoardTrack } from "@/components/board-track";
 import { LeaderboardPanel } from "@/components/leaderboard-panel";
 import { OnlineLobbyPanel } from "@/components/online-lobby-panel";
-import { SoloSetupPanel, type CpuSeatConfig } from "@/components/solo-setup-panel";
+import { SoloSetupPanel, type CpuSeatConfig, type SavedEndlessMeta } from "@/components/solo-setup-panel";
 import { StockTickerBoard } from "@/components/stock-ticker-board";
 import { runCompleteCpuTurn } from "@/lib/cpu-ai";
 import {
   CPU_NAMES,
+  INDEX_NAME,
   PLAYER_COLORS,
   STOCK_DEFS,
   STOCK_MAP,
@@ -21,6 +22,7 @@ import {
   executeTrade,
   finishGameNow,
   formatGameMonth,
+  formatMoney,
   hashStringToSeed,
   rollDiceAndAdvance,
   type GameState,
@@ -53,6 +55,27 @@ type ViewTab = "play" | "solo" | "online" | "ranks";
 const GUEST_ID_KEY = "smg70_guest_id";
 const GUEST_NAME_KEY = "smg70_guest_name";
 const CAREER_KEY = "smg70_career_v1";
+const ENDLESS_SAVE_KEY = "smg70_endless_save_v1";
+
+function loadSavedEndlessMeta(): SavedEndlessMeta | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(ENDLESS_SAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { savedAt?: string; game?: GameState };
+    if (!parsed?.game || parsed.game.config?.maxRounds !== null) return null;
+    const human = parsed.game.players.find((p) => p.id === "human");
+    const nw = human ? computePlayerNetWorth(human, parsed.game.stocks) : 10000;
+    return {
+      savedAt: parsed.savedAt ?? new Date().toISOString(),
+      round: parsed.game.round,
+      netWorth: nw,
+      playersCount: parsed.game.players.length,
+    };
+  } catch {
+    return null;
+  }
+}
 
 function defaultCpuRoster(): CpuSeatConfig[] {
   return [
@@ -170,6 +193,9 @@ export function StockMarketApp() {
   const [analystBrief, setAnalystBrief] = useState<string | null>(null);
   const [analystError, setAnalystError] = useState<string | null>(null);
 
+  // Local Endless Mode save/resume
+  const [savedEndlessMeta, setSavedEndlessMeta] = useState<SavedEndlessMeta | null>(null);
+
   const processedFinishedIdRef = useRef<string | null>(null);
   const hubBridgeRef = useRef<ReturnType<typeof createHubBridge> | null>(null);
 
@@ -203,6 +229,7 @@ export function StockMarketApp() {
       setSoundMuted(loadMutePreference());
       setGuestId(getOrCreateGuestId());
       setCareer(loadLocalCareer());
+      setSavedEndlessMeta(loadSavedEndlessMeta());
       try {
         const savedGuestName = window.localStorage.getItem(GUEST_NAME_KEY);
         if (savedGuestName) {
@@ -644,7 +671,45 @@ export function StockMarketApp() {
     };
   }, [view, activeRoom]);
 
-  async function handleCreateRoom(opts: { roomName: string; maxRounds: number | null; isPublic: boolean }) {
+  const saveLocalEndlessGame = useCallback(() => {
+    if (isOnlineGame || localGame.config.maxRounds !== null) return;
+    try {
+      const savedAt = new Date().toISOString();
+      window.localStorage.setItem(
+        ENDLESS_SAVE_KEY,
+        JSON.stringify({ savedAt, game: localGame }),
+      );
+      const human = localGame.players.find((p) => p.id === "human");
+      const nw = human ? computePlayerNetWorth(human, localGame.stocks) : 10000;
+      setSavedEndlessMeta({
+        savedAt,
+        round: localGame.round,
+        netWorth: nw,
+        playersCount: localGame.players.length,
+      });
+      triggerBurst("ENDLESS SAVED!", "emerald");
+    } catch {
+      triggerBurst("SAVE FAILED", "rose");
+    }
+  }, [isOnlineGame, localGame, triggerBurst]);
+
+  const resumeLocalEndlessGame = useCallback(() => {
+    try {
+      const raw = window.localStorage.getItem(ENDLESS_SAVE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { game?: GameState };
+      if (!parsed?.game || parsed.game.config?.maxRounds !== null) return;
+      setActiveRoom(null);
+      setLocalGame(parsed.game);
+      setSoloMaxRounds(null);
+      setView("play");
+      triggerBurst(`RESUMED · ${formatGameMonth(parsed.game.round)}`, "amber");
+    } catch {
+      triggerBurst("COULD NOT LOAD SAVE", "rose");
+    }
+  }, [triggerBurst]);
+
+  async function handleCreateRoom(opts: { roomName: string; maxRounds: number; isPublic: boolean }) {
     setRoomLoading(true);
     setRoomError(null);
     try {
@@ -795,9 +860,10 @@ export function StockMarketApp() {
           .join(", ") || "No stocks held"
       : "Unknown";
     const marketSummary = STOCK_DEFS.map(
-      (d) => `${d.ticker}=$${activeGame.stocks[d.ticker].price}(div$${d.dividend})`,
+      (d) =>
+        `${d.ticker}=${formatMoney(activeGame.stocks[d.ticker].price)}(div${formatMoney(activeGame.stocks[d.ticker].dividend)})`,
     ).join(" ");
-    const snapshot = `Month ${formatGameMonth(activeGame.round)} (${activeGame.round}/${activeGame.config.maxRounds ?? "Endless"}). WS-10 Index: ${activeGame.indexValue.toFixed(2)}. Cycle: ${activeGame.marketCycle}. Player cash: $${me?.cash ?? 0}, loan: $${me?.loan ?? 0}, net worth: $${me ? computePlayerNetWorth(me, activeGame.stocks) : 0}. Holdings: ${holdingsSummary}. Tape: ${marketSummary}.`;
+    const snapshot = `Month ${formatGameMonth(activeGame.round)} (${activeGame.round}/${activeGame.config.maxRounds ?? "Endless"}). ${INDEX_NAME}: ${activeGame.indexValue.toFixed(2)}. Cycle: ${activeGame.marketCycle}. Player cash: ${formatMoney(me?.cash ?? 0)}, loan: ${formatMoney(me?.loan ?? 0)}, net worth: ${formatMoney(me ? computePlayerNetWorth(me, activeGame.stocks) : 0)}. Holdings: ${holdingsSummary}. Tape: ${marketSummary}.`;
 
     try {
       const res = await fetch("/api/analyst", {
@@ -839,11 +905,11 @@ export function StockMarketApp() {
   const fee = activeGame.brokerFeeActive ? 200 : 0;
   const maxBuyShares =
     myPlayer && selectedShortShares === 0
-      ? Math.floor(Math.max(0, myPlayer.cash - fee) / Math.max(1, selectedStock.price))
+      ? Math.floor(Math.max(0, myPlayer.cash - fee) / Math.max(0.01, selectedStock.price))
       : 0;
   const maxShortShares =
     myPlayer && selectedHeld === 0 && myPlayer.cash >= fee
-      ? Math.floor(remainingShortCap / Math.max(1, selectedStock.price))
+      ? Math.floor(remainingShortCap / Math.max(0.01, selectedStock.price))
       : 0;
 
   const diagnosis = useMemo(
@@ -901,10 +967,10 @@ export function StockMarketApp() {
           <div className="flex items-center gap-1.5 sm:gap-2">
             <div className="rounded-lg border border-slate-800 bg-slate-900/90 px-2.5 py-1 text-right font-mono">
               <div className="text-[11px] font-black text-emerald-300">
-                ${myNetWorth.toLocaleString()}
+                {formatMoney(myNetWorth)}
               </div>
               <div className="text-[9px] text-slate-400">
-                Cash ${(myPlayer?.cash ?? 0).toLocaleString()}
+                Cash {formatMoney(myPlayer?.cash ?? 0)}
               </div>
             </div>
 
@@ -989,10 +1055,12 @@ export function StockMarketApp() {
             cpus={cpuRoster}
             maxRounds={soloMaxRounds}
             targetWealth={soloTargetWealth}
+            savedEndlessMeta={savedEndlessMeta}
             onChangeCpus={setCpuRoster}
             onChangeMaxRounds={setSoloMaxRounds}
             onChangeTargetWealth={setSoloTargetWealth}
             onStartGame={() => startSoloGame()}
+            onResumeEndless={resumeLocalEndlessGame}
           />
         )}
 
@@ -1230,21 +1298,35 @@ export function StockMarketApp() {
                   >
                     {analystLoading ? "…" : "AI Tip"}
                   </button>
-                  {activeGame.config.maxRounds === null &&
-                    activeGame.phase !== "finished" &&
-                    (!isOnlineGame || activeRoom?.hostKey === playerKey) && (
+                  {!isOnlineGame &&
+                    activeGame.config.maxRounds === null &&
+                    activeGame.phase !== "finished" && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={saveLocalEndlessGame}
+                          className="min-h-[38px] rounded-xl border border-emerald-500/50 bg-emerald-600/20 px-3 text-xs font-bold text-emerald-200 hover:bg-emerald-600/35"
+                        >
+                          Save Game
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLocalGame((prev) => finishGameNow(prev))}
+                          className="min-h-[38px] rounded-xl border border-amber-500/50 bg-amber-500/15 px-3 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+                        >
+                          Cash Out
+                        </button>
+                      </>
+                    )}
+                  {!isOnlineGame &&
+                    activeGame.config.maxRounds !== null &&
+                    savedEndlessMeta && (
                       <button
                         type="button"
-                        onClick={() => {
-                          if (isOnlineGame) {
-                            void roomPost({ action: "finish" });
-                          } else {
-                            setLocalGame((prev) => finishGameNow(prev));
-                          }
-                        }}
-                        className="min-h-[38px] rounded-xl border border-amber-500/50 bg-amber-500/15 px-3 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+                        onClick={resumeLocalEndlessGame}
+                        className="min-h-[38px] rounded-xl border border-amber-500/40 bg-amber-950/50 px-3 text-xs font-bold text-amber-200 hover:bg-amber-900/60"
                       >
-                        Cash Out
+                        Resume Endless
                       </button>
                     )}
                 </div>
@@ -1309,10 +1391,10 @@ export function StockMarketApp() {
                 )}
 
                 {showTapeLog && (
-                  <div className="max-h-52 space-y-1 overflow-y-auto rounded-2xl border border-slate-800 bg-[#0c161c] p-2.5 font-mono text-[11px]">
-                    {activeGame.log.slice(0, 20).map((ev) => (
+                  <div className="max-h-72 space-y-1 overflow-y-auto rounded-2xl border border-slate-800 bg-[#0c161c] p-2.5 font-mono text-[11px]">
+                    {activeGame.log.map((ev) => (
                       <div key={ev.id} className="border-b border-slate-800/70 pb-1 last:border-none">
-                        <span className="text-amber-300">[R{ev.round}] </span>
+                        <span className="text-amber-300">[{formatGameMonth(ev.round)}] </span>
                         <span className="font-bold text-slate-100">{ev.headline}</span>
                         <div className="text-[10px] text-slate-400">{ev.detail}</div>
                       </div>
@@ -1368,7 +1450,7 @@ export function StockMarketApp() {
                     >
                       {selectedTicker}
                     </span>
-                    <span className="font-mono font-bold text-white">${selectedStock.price}</span>
+                    <span className="font-mono font-bold text-white">{formatMoney(selectedStock.price)}</span>
                     {selectedHeld > 0 ? (
                       <span className="font-mono font-semibold text-emerald-300">
                         Long +{selectedHeld}sh
@@ -1379,7 +1461,7 @@ export function StockMarketApp() {
                       </span>
                     ) : (
                       <span className="font-mono text-slate-400">
-                        0sh · Short Cap ${remainingShortCap.toLocaleString()}
+                        0sh · Short Cap {formatMoney(remainingShortCap)}
                       </span>
                     )}
                   </div>

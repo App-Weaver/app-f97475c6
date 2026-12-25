@@ -47,7 +47,7 @@ export async function GET() {
         seatCount: seats.length,
         humanCount: seats.filter((s) => !s.isCpu).length,
         maxPlayers: Number(r.max_players ?? 12),
-        maxRounds: payload?.maxRounds === null ? null : Number(payload?.maxRounds ?? 12),
+        maxRounds: Math.max(1, Number(payload?.maxRounds ?? 12) || 12),
         round: Number(payload?.game?.round ?? 0),
         hostName: host?.name ?? "Host",
         updatedAt: String(r.updated_at),
@@ -91,10 +91,8 @@ export async function POST(req: NextRequest) {
 
   const roomName =
     sanitizeDisplayName(body.roomName) ?? `${hostName.slice(0, 14)}'s Floor`;
-  const maxRounds =
-    body.maxRounds === null
-      ? null
-      : Math.min(600, Math.max(1, Math.round(Number(body.maxRounds ?? 12))));
+  // Online rooms use fixed monthly durations (Endless is local-only)
+  const maxRounds = Math.min(600, Math.max(1, Math.round(Number(body.maxRounds ?? 12)) || 12));
   const isPublic = body.isPublic !== false;
   const initialCpus = Math.min(11, Math.max(0, Math.round(Number(body.initialCpus ?? 0))));
   const defaultDiff: CpuDifficulty =

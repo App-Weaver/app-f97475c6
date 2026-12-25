@@ -16,7 +16,7 @@ export async function ensureDatabaseSchema(): Promise<boolean> {
           career_xp INTEGER NOT NULL DEFAULT 0,
           games_played INTEGER NOT NULL DEFAULT 0,
           games_won INTEGER NOT NULL DEFAULT 0,
-          best_net_worth INTEGER NOT NULL DEFAULT 0,
+          best_net_worth NUMERIC NOT NULL DEFAULT 0,
           unlocked_badges JSONB NOT NULL DEFAULT '[]'::jsonb,
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
@@ -30,10 +30,10 @@ export async function ensureDatabaseSchema(): Promise<boolean> {
           display_name TEXT NOT NULL,
           mode TEXT NOT NULL,
           date_key TEXT NOT NULL,
-          net_worth INTEGER NOT NULL,
-          profit_pct NUMERIC(8,2) NOT NULL DEFAULT 0,
+          net_worth NUMERIC NOT NULL,
+          profit_pct NUMERIC NOT NULL DEFAULT 0,
           players_count INTEGER NOT NULL DEFAULT 4,
-          rounds INTEGER NOT NULL DEFAULT 10,
+          rounds INTEGER NOT NULL DEFAULT 12,
           won BOOLEAN NOT NULL DEFAULT FALSE,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -76,7 +76,7 @@ export async function ensureDatabaseSchema(): Promise<boolean> {
           user_id TEXT NOT NULL,
           date_key TEXT NOT NULL,
           status TEXT NOT NULL,
-          score INTEGER NOT NULL DEFAULT 0,
+          score NUMERIC NOT NULL DEFAULT 0,
           summary_note TEXT,
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
@@ -86,6 +86,12 @@ export async function ensureDatabaseSchema(): Promise<boolean> {
         CREATE UNIQUE INDEX IF NOT EXISTS smg_hub_progress_unique_idx
         ON smg_hub_progress (user_id, date_key)
       `;
+
+      // Idempotent upgrades so existing tables have no upper bound on net_worth / profit_pct / score
+      await sql`ALTER TABLE smg_leaderboard_entries ALTER COLUMN net_worth TYPE NUMERIC`;
+      await sql`ALTER TABLE smg_leaderboard_entries ALTER COLUMN profit_pct TYPE NUMERIC`;
+      await sql`ALTER TABLE smg_player_profiles ALTER COLUMN best_net_worth TYPE NUMERIC`;
+      await sql`ALTER TABLE smg_hub_progress ALTER COLUMN score TYPE NUMERIC`;
 
       return true;
     } catch (err) {

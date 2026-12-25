@@ -77,14 +77,19 @@ export async function POST(req: NextRequest) {
   }
 
   const mode = body.mode === "daily" || body.mode === "online" ? body.mode : "solo";
-  const netWorth = Math.round(Number(body.netWorth ?? 0));
-  const profitPct = Number(body.profitPct ?? 0);
+  const rawNetWorth = Number(body.netWorth);
+  const netWorth = Math.round((rawNetWorth + Number.EPSILON) * 100) / 100;
+  const rawProfitPct = Number(body.profitPct ?? 0);
+  const profitPct = Number.isFinite(rawProfitPct)
+    ? Math.round((rawProfitPct + Number.EPSILON) * 100) / 100
+    : 0;
   const playersCount = Math.min(12, Math.max(2, Math.round(Number(body.playersCount ?? 4))));
-  const rounds = Math.min(600, Math.max(1, Math.round(Number(body.rounds ?? 12))));
+  const rounds = Math.max(1, Math.round(Number(body.rounds ?? 12)) || 12);
   const won = Boolean(body.won);
   const rawDateKey = typeof body.dateKey === "string" ? body.dateKey.trim() : "";
 
-  if (!Number.isFinite(netWorth) || netWorth < -100_000 || netWorth > 50_000_000) {
+  // No upper or lower value limit on leaderboard scores — only require a finite number
+  if (!Number.isFinite(rawNetWorth) || !Number.isFinite(netWorth)) {
     return NextResponse.json({ error: "Invalid net worth value." }, { status: 400 });
   }
 

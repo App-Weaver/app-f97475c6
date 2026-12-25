@@ -139,10 +139,11 @@ export async function PATCH(req: NextRequest) {
   }
 
   try {
-    const xp = Math.max(0, Math.min(1_000_000, Number(careerObj?.xp ?? 0) || 0));
+    const xp = Math.max(0, Math.min(10_000_000, Number(careerObj?.xp ?? 0) || 0));
     const gamesPlayed = Math.max(0, Math.min(100_000, Number(careerObj?.gamesPlayed ?? 0) || 0));
     const gamesWon = Math.max(0, Math.min(100_000, Number(careerObj?.gamesWon ?? 0) || 0));
-    const bestNetWorth = Math.max(0, Math.min(100_000_000, Number(careerObj?.bestNetWorth ?? 0) || 0));
+    const rawBest = Number(careerObj?.bestNetWorth ?? 0);
+    const bestNetWorth = Number.isFinite(rawBest) ? Math.max(0, Math.round(rawBest * 100) / 100) : 0;
     const badges = Array.isArray(careerObj?.unlockedBadges)
       ? careerObj.unlockedBadges.filter((b): b is string => typeof b === "string").slice(0, 32)
       : [];
