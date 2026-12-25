@@ -1498,10 +1498,10 @@ export function StockMarketApp() {
                   </div>
                 </div>
 
-                {/* Exclusive Position Controls: Long OR Flat OR Short */}
+                {/* Exclusive Position Controls: Long OR Flat OR Short (10, 100, Max/All) */}
                 <div className="flex flex-col gap-1.5 sm:flex-row">
                   {selectedShortShares > 0 ? (
-                    <div className="grid flex-1 grid-cols-4 gap-1.5">
+                    <div className="grid flex-1 grid-cols-3 gap-1.5 sm:grid-cols-6">
                       <button
                         type="button"
                         disabled={maxShortShares < 1}
@@ -1515,6 +1515,20 @@ export function StockMarketApp() {
                         className="min-h-[44px] rounded-xl border border-rose-500/60 bg-rose-950/70 px-1.5 font-mono text-[11px] font-black text-rose-200 transition hover:bg-rose-900/80 active:scale-95 disabled:opacity-35 sm:text-xs"
                       >
                         Short {Math.min(10, maxShortShares || 10)}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={maxShortShares < 1}
+                        onClick={() =>
+                          void handleTrade({
+                            type: "short",
+                            ticker: selectedTicker,
+                            shares: Math.min(100, maxShortShares),
+                          })
+                        }
+                        className="min-h-[44px] rounded-xl border border-rose-500/55 bg-rose-950/85 px-1.5 font-mono text-[11px] font-black text-rose-100 transition hover:bg-rose-900/85 active:scale-95 disabled:opacity-35 sm:text-xs"
+                      >
+                        Short {Math.min(100, maxShortShares || 100)}
                       </button>
                       <button
                         type="button"
@@ -1549,6 +1563,19 @@ export function StockMarketApp() {
                           void handleTrade({
                             type: "cover",
                             ticker: selectedTicker,
+                            shares: Math.min(100, selectedShortShares),
+                          })
+                        }
+                        className="min-h-[44px] rounded-xl bg-indigo-600 px-1.5 font-mono text-[11px] font-black text-white transition hover:bg-indigo-500 active:scale-95 sm:text-xs"
+                      >
+                        Cover {Math.min(100, selectedShortShares)}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleTrade({
+                            type: "cover",
+                            ticker: selectedTicker,
                             shares: selectedShortShares,
                           })
                         }
@@ -1558,7 +1585,7 @@ export function StockMarketApp() {
                       </button>
                     </div>
                   ) : selectedHeld > 0 ? (
-                    <div className="grid flex-1 grid-cols-4 gap-1.5">
+                    <div className="grid flex-1 grid-cols-3 gap-1.5 sm:grid-cols-6">
                       <button
                         type="button"
                         disabled={maxBuyShares < 1}
@@ -1572,6 +1599,20 @@ export function StockMarketApp() {
                         className="min-h-[44px] rounded-xl bg-emerald-600 px-1.5 font-mono text-[11px] font-black text-white transition hover:bg-emerald-500 active:scale-95 disabled:opacity-35 sm:text-xs"
                       >
                         Buy {Math.min(10, maxBuyShares || 10)}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={maxBuyShares < 1}
+                        onClick={() =>
+                          void handleTrade({
+                            type: "buy",
+                            ticker: selectedTicker,
+                            shares: Math.min(100, maxBuyShares),
+                          })
+                        }
+                        className="min-h-[44px] rounded-xl bg-emerald-600/90 px-1.5 font-mono text-[11px] font-black text-white transition hover:bg-emerald-500 active:scale-95 disabled:opacity-35 sm:text-xs"
+                      >
+                        Buy {Math.min(100, maxBuyShares || 100)}
                       </button>
                       <button
                         type="button"
@@ -1606,6 +1647,19 @@ export function StockMarketApp() {
                           void handleTrade({
                             type: "sell",
                             ticker: selectedTicker,
+                            shares: Math.min(100, selectedHeld),
+                          })
+                        }
+                        className="min-h-[44px] rounded-xl bg-rose-600 px-1.5 font-mono text-[11px] font-black text-white transition hover:bg-rose-500 active:scale-95 sm:text-xs"
+                      >
+                        Sell {Math.min(100, selectedHeld)}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleTrade({
+                            type: "sell",
+                            ticker: selectedTicker,
                             shares: selectedHeld,
                           })
                         }
@@ -1615,7 +1669,7 @@ export function StockMarketApp() {
                       </button>
                     </div>
                   ) : (
-                    <div className="grid flex-1 grid-cols-3 gap-1.5">
+                    <div className="grid flex-1 grid-cols-3 gap-1.5 sm:grid-cols-5">
                       <button
                         type="button"
                         disabled={maxBuyShares < 1}
@@ -1626,9 +1680,23 @@ export function StockMarketApp() {
                             shares: Math.min(10, maxBuyShares),
                           })
                         }
-                        className="min-h-[44px] rounded-xl bg-emerald-600 px-2 font-mono text-xs font-black text-white transition hover:bg-emerald-500 active:scale-95 disabled:opacity-35"
+                        className="min-h-[44px] rounded-xl bg-emerald-600 px-1.5 font-mono text-[11px] font-black text-white transition hover:bg-emerald-500 active:scale-95 disabled:opacity-35 sm:text-xs"
                       >
                         Buy {Math.min(10, maxBuyShares || 10)}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={maxBuyShares < 1}
+                        onClick={() =>
+                          void handleTrade({
+                            type: "buy",
+                            ticker: selectedTicker,
+                            shares: Math.min(100, maxBuyShares),
+                          })
+                        }
+                        className="min-h-[44px] rounded-xl bg-emerald-600/90 px-1.5 font-mono text-[11px] font-black text-white transition hover:bg-emerald-500 active:scale-95 disabled:opacity-35 sm:text-xs"
+                      >
+                        Buy {Math.min(100, maxBuyShares || 100)}
                       </button>
                       <button
                         type="button"
@@ -1640,7 +1708,7 @@ export function StockMarketApp() {
                             shares: maxBuyShares,
                           })
                         }
-                        className="min-h-[44px] rounded-xl bg-emerald-700 px-2 font-mono text-xs font-black text-white transition hover:bg-emerald-600 active:scale-95 disabled:opacity-35"
+                        className="min-h-[44px] rounded-xl bg-emerald-700 px-1.5 font-mono text-[11px] font-black text-white transition hover:bg-emerald-600 active:scale-95 disabled:opacity-35 sm:text-xs"
                       >
                         Max ({maxBuyShares})
                       </button>
@@ -1654,9 +1722,23 @@ export function StockMarketApp() {
                             shares: Math.min(10, maxShortShares),
                           })
                         }
-                        className="min-h-[44px] rounded-xl border border-rose-500/60 bg-rose-950/60 px-2 font-mono text-xs font-black text-rose-200 transition hover:bg-rose-900/70 active:scale-95 disabled:opacity-35"
+                        className="min-h-[44px] rounded-xl border border-rose-500/60 bg-rose-950/60 px-1.5 font-mono text-[11px] font-black text-rose-200 transition hover:bg-rose-900/70 active:scale-95 disabled:opacity-35 sm:text-xs"
                       >
                         Short {Math.min(10, maxShortShares || 10)}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={maxShortShares < 1}
+                        onClick={() =>
+                          void handleTrade({
+                            type: "short",
+                            ticker: selectedTicker,
+                            shares: Math.min(100, maxShortShares),
+                          })
+                        }
+                        className="min-h-[44px] rounded-xl border border-rose-500/55 bg-rose-950/80 px-1.5 font-mono text-[11px] font-black text-rose-100 transition hover:bg-rose-900/80 active:scale-95 disabled:opacity-35 sm:text-xs"
+                      >
+                        Short {Math.min(100, maxShortShares || 100)}
                       </button>
                     </div>
                   )}

@@ -14,12 +14,13 @@ import {
   type StockTicker,
 } from "@/lib/game-engine";
 
-type SortKey = "symbol" | "name" | "price" | "dividend" | "earnings" | "rating";
+type SortKey = "symbol" | "name" | "price" | "marketCap" | "dividend" | "earnings" | "rating";
 
 const SORT_OPTIONS: Array<{ key: SortKey; label: string; defaultDir: "asc" | "desc" }> = [
   { key: "name", label: "Name", defaultDir: "asc" },
   { key: "symbol", label: "Symbol", defaultDir: "asc" },
   { key: "price", label: "Price", defaultDir: "desc" },
+  { key: "marketCap", label: "Market Cap", defaultDir: "desc" },
   { key: "dividend", label: "Dividend", defaultDir: "desc" },
   { key: "earnings", label: "Earnings", defaultDir: "desc" },
   { key: "rating", label: "Rating", defaultDir: "desc" },
@@ -115,6 +116,8 @@ export function StockTickerBoard({
         cmp = symA.localeCompare(symB);
       } else if (sortKey === "price") {
         cmp = sa.price - sb.price;
+      } else if (sortKey === "marketCap") {
+        cmp = computeMarketCap(sa) - computeMarketCap(sb);
       } else if (sortKey === "dividend") {
         cmp = sa.dividend - sb.dividend;
       } else if (sortKey === "earnings") {
@@ -134,7 +137,7 @@ export function StockTickerBoard({
 
   return (
     <div className="space-y-2.5">
-      {/* Dow Jones-Style Weighted Index Banner ("Jones 20", starts at 100.00) */}
+      {/* Price-Weighted Jones 20 Index Banner */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-gradient-to-r from-[#0e1e24] via-[#0c181f] to-[#0d1d1c] px-3 py-2.5 shadow-lg">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
@@ -142,11 +145,11 @@ export function StockTickerBoard({
               {INDEX_NAME.toUpperCase()}
             </span>
             <span className="text-[11px] font-semibold text-slate-300">
-              Weighted {STOCK_DEFS.length}-Stock Average
+              Price-Weighted {STOCK_DEFS.length}-Stock Average
             </span>
           </div>
           <div className="mt-0.5 font-mono text-[10px] text-slate-400">
-            Divisor {game.indexDivisor.toFixed(4)} · Weighted Avg · Split &amp; Replacement Adjusted
+            Divisor {game.indexDivisor.toFixed(4)} · Price-Weighted · Split &amp; Replacement Adjusted
           </div>
         </div>
 
@@ -219,7 +222,6 @@ export function StockTickerBoard({
             const companyName = st.name ?? def.name;
             const badgeColor = st.accent ?? def.accent;
             const rating = st.analystRating ?? "Hold";
-            const weight = st.indexWeight ?? 1;
             const recentSplits = st.recentSplits ?? [];
 
             const delta = roundCent(st.price - st.prevPrice);
@@ -233,6 +235,11 @@ export function StockTickerBoard({
               humanPlayer !== undefined &&
               shortShares === 0 &&
               humanPlayer.cash >= roundCent(st.price * 10 + fee);
+            const canBuy100 =
+              canTrade &&
+              humanPlayer !== undefined &&
+              shortShares === 0 &&
+              humanPlayer.cash >= roundCent(st.price * 100 + fee);
 
             const aboveSplitThreshold = st.price > 100;
             const inReverseZone = st.price <= 1;
@@ -308,7 +315,6 @@ export function StockTickerBoard({
 
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-400">
                     <span>Cap {formatMarketCap(mktCap)}</span>
-                    <span className="font-mono text-slate-500">Wt {weight.toFixed(2)}</span>
                     <span>
                       Div{" "}
                       {st.dividend > 0 ? (
@@ -396,6 +402,17 @@ export function StockTickerBoard({
                             onClick={(e) => {
                               e.stopPropagation();
                               onSelectTicker(def.ticker);
+                              onQuickCover(def.ticker, Math.min(shortShares, 100));
+                            }}
+                            className="min-h-[34px] rounded-lg bg-indigo-600 px-2 font-mono text-[11px] font-bold text-white transition hover:bg-indigo-500 active:scale-95"
+                          >
+                            Cov {Math.min(shortShares, 100)}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectTicker(def.ticker);
                               onQuickCover(def.ticker, shortShares);
                             }}
                             className="min-h-[34px] rounded-lg bg-indigo-700 px-2 font-mono text-[11px] font-bold text-white transition hover:bg-indigo-600 active:scale-95"
@@ -417,6 +434,18 @@ export function StockTickerBoard({
                           >
                             +10
                           </button>
+                          <button
+                            type="button"
+                            disabled={!canBuy100}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSelectTicker(def.ticker);
+                              onQuickBuy(def.ticker, 100);
+                            }}
+                            className="min-h-[34px] rounded-lg bg-emerald-700 px-2 font-mono text-[11px] font-bold text-white transition hover:bg-emerald-600 active:scale-95 disabled:opacity-35"
+                          >
+                            +100
+                          </button>
                           {held > 0 && (
                             <>
                               <button
@@ -429,6 +458,17 @@ export function StockTickerBoard({
                                 className="min-h-[34px] rounded-lg bg-rose-500 px-2 font-mono text-[11px] font-bold text-white transition hover:bg-rose-400 active:scale-95"
                               >
                                 -10
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onSelectTicker(def.ticker);
+                                  onQuickSell(def.ticker, Math.min(held, 100));
+                                }}
+                                className="min-h-[34px] rounded-lg bg-rose-600 px-2 font-mono text-[11px] font-bold text-white transition hover:bg-rose-500 active:scale-95"
+                              >
+                                -100
                               </button>
                               <button
                                 type="button"

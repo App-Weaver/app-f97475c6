@@ -21,13 +21,13 @@ export const DIFFICULTY_META: Record<
   rookie: {
     label: "Rookie",
     badge: "LVL 1",
-    blurb: "Follows analyst Buy/Sell ratings, avoids distressed names, keeps a modest safety reserve.",
+    blurb: "Casual newcomer; buys small lots on hunches, holds lots of cash, and often sells early.",
     color: "#64748b",
   },
   broker: {
     label: "Broker",
     badge: "LVL 2",
-    blurb: "Disciplined value & dividend allocator; diversifies into Buy-rated blue chips and trims winners.",
+    blurb: "Cautious dividend investor; avoids margin and shorting, keeps cash reserves, takes modest profits.",
     color: "#0284c7",
   },
   shark: {
@@ -78,27 +78,26 @@ function scoreStockForBuy(
   const divPenalty = currentlyHeldCount > 0 ? -6 : 6;
 
   if (difficulty === "rookie") {
+    // Casual newcomer: mostly noisy hunches with very light signal awareness
     return (
-      ratingScore * 0.85 +
-      yieldRatio * 260 +
-      (pctMove > 0 ? 8 : -4) +
-      (epsYield > 0 ? 6 : -8) +
-      rngVal * 16 +
-      divPenalty * 0.5
+      ratingScore * 0.2 +
+      yieldRatio * 90 +
+      (pctMove > 0 ? 4 : -2) +
+      rngVal * 44
     );
   }
 
   if (difficulty === "broker") {
+    // Cautious moderate trader: decent dividend bias, higher noise, slower reaction to trends/EPS
     let score =
-      ratingScore * 1.05 +
-      yieldRatio * 520 +
-      epsYield * 450 +
-      trendBonus * 0.5 +
-      divPenalty +
-      rngVal * 9;
-    if (st.volatility === "low") score += state.marketCycle === "bear" ? 16 : 8;
-    if (relPrice < 0.85 && mktCap >= 200_000_000) score += 16;
-    if (st.price <= 5) score -= 18;
+      ratingScore * 0.55 +
+      yieldRatio * 300 +
+      epsYield * 180 +
+      trendBonus * 0.2 +
+      divPenalty * 0.5 +
+      rngVal * 22;
+    if (st.volatility === "low") score += 6;
+    if (st.price <= 5) score -= 12;
     return score;
   }
 
@@ -215,9 +214,9 @@ export function decideCpuTrades(state: GameState): TradeAction[] {
     }
   }
 
-  // 2. Smart margin loan management (Broker, Shark, Tycoon)
-  if (diff !== "rookie") {
-    const maxLoan = diff === "tycoon" ? 6000 : diff === "shark" ? 4000 : 2000;
+  // 2. Smart margin loan management (Shark & Tycoon only; Rookie and Broker play cash-only)
+  if (diff === "shark" || diff === "tycoon") {
+    const maxLoan = diff === "tycoon" ? 6000 : 4000;
     if (
       state.marketCycle === "bull" &&
       simLoan < maxLoan &&
@@ -257,18 +256,21 @@ export function decideCpuTrades(state: GameState): TradeAction[] {
     }
 
     if (diff === "rookie") {
-      if (st.analystRating === "Sell" || pctGain >= 0.3 || pctGain <= -0.22) {
-        const sellQty = st.analystRating === "Sell" ? held : Math.max(1, Math.floor(held * 0.5));
+      // Rookie often takes small profits too early or panic-sells on modest dips
+      if (pctGain >= 0.12 || pctGain <= -0.12) {
+        const sellQty = Math.max(1, Math.floor(held * 0.65));
         actions.push({ type: "sell", ticker: def.ticker, shares: sellQty });
         simCash = roundCent(simCash + sellQty * st.price - fee);
         if (sellQty >= held) activeLongs.delete(def.ticker);
       }
     } else if (diff === "broker") {
-      if (st.analystRating === "Sell" && pctGain > -0.1) {
-        actions.push({ type: "sell", ticker: def.ticker, shares: held });
-        simCash = roundCent(simCash + held * st.price - fee);
-        activeLongs.delete(def.ticker);
-      } else if (pctGain >= 0.38 && !inSplitWindow) {
+      // Broker trims modestly early and exits some Sell ratings without chasing split windows
+      if (st.analystRating === "Sell" && pctGain > 0) {
+        const sellQty = Math.max(1, Math.floor(held * 0.6));
+        actions.push({ type: "sell", ticker: def.ticker, shares: sellQty });
+        simCash = roundCent(simCash + sellQty * st.price - fee);
+        if (sellQty >= held) activeLongs.delete(def.ticker);
+      } else if (pctGain >= 0.22) {
         const sellQty = Math.max(1, Math.floor(held * 0.5));
         actions.push({ type: "sell", ticker: def.ticker, shares: sellQty });
         simCash = roundCent(simCash + sellQty * st.price - fee);
@@ -335,14 +337,21 @@ export function decideCpuTrades(state: GameState): TradeAction[] {
   // 5. Diversified buying of top-ranked stocks (never buy a shorted ticker)
   const cashReserve =
     diff === "rookie"
-      ? 1400
+      ? 2800
       : diff === "broker"
-        ? 800
+        ? 1800
         : diff === "shark"
           ? 400
           : 200;
 
-  if (simCash > cashReserve + fee) {
+  // Rookie occasionally sits out a turn; Broker sometimes pauses in choppy turns
+  const [sitOutRoll, afterSitOutRng] = nextRandom(rng);
+  rng = afterSitOutRng;
+  const skipBuying =
+    (diff === "rookie" && sitOutRoll < 0.35) ||
+    (diff === "broker" && sitOutRoll < 0.15);
+
+  if (!skipBuying && simCash > cashReserve + fee) {
     const scored = STOCK_DEFS.filter((def) => !activeShorts.has(def.ticker))
       .map((def) => {
         let rv: number;
@@ -362,13 +371,24 @@ export function decideCpuTrades(state: GameState): TradeAction[] {
       .filter((c) => c.score > 5)
       .sort((a, b) => b.score - a.score);
 
-    const maxPicks = diff === "rookie" ? 2 : diff === "broker" ? 2 : 3;
+    const maxPicks = diff === "rookie" ? 1 : diff === "broker" ? 2 : 3;
     let picks = 0;
     for (const candidate of scored) {
       if (picks >= maxPicks) break;
       const spendable = roundCent(simCash - cashReserve - fee);
       if (spendable < candidate.price * 5) continue;
-      const splitFrac = picks === 0 ? (maxPicks >= 3 ? 0.48 : 0.6) : picks === 1 ? 0.6 : 1.0;
+      const splitFrac =
+        diff === "rookie"
+          ? 0.35
+          : diff === "broker"
+            ? picks === 0
+              ? 0.42
+              : 0.38
+            : picks === 0
+              ? 0.48
+              : picks === 1
+                ? 0.6
+                : 1.0;
       const maxBudget = roundCent(spendable * splitFrac);
       const rawShares = Math.floor(maxBudget / candidate.price);
       const qty = rawShares >= 10 ? Math.floor(rawShares / 5) * 5 : rawShares;
