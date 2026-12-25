@@ -146,7 +146,7 @@ export function StockTickerBoard({
             </span>
           </div>
           <div className="mt-0.5 font-mono text-[10px] text-slate-400">
-            Divisor {game.indexDivisor.toFixed(4)} · Auto-rebalanced on &lt;$5M delistings · Analyst Ratings
+            Divisor {game.indexDivisor.toFixed(4)} · Weighted Avg · Split &amp; Replacement Adjusted
           </div>
         </div>
 
@@ -317,7 +317,10 @@ export function StockTickerBoard({
                         <span className="font-mono text-slate-500">None</span>
                       )}
                     </span>
-                    {st.lastEps !== null && (
+                  </div>
+
+                  {st.lastEps !== null && (
+                    <div className="mt-0.5 text-[10px]">
                       <span
                         className={`font-mono ${
                           st.lastEps >= 0 ? "text-emerald-300/90" : "text-rose-300/90"
@@ -326,26 +329,31 @@ export function StockTickerBoard({
                         EPS {formatMoney(st.lastEps)}
                         {st.lastEarningsMonth ? ` (${st.lastEarningsMonth})` : ""}
                       </span>
-                    )}
-                    {held > 0 && (
-                      <span className="font-mono font-semibold">
-                        <span className="text-emerald-400">+{held}sh</span>{" "}
-                        <span className={longPnl >= 0 ? "text-emerald-400" : "text-rose-400"}>
-                          ({longPnl >= 0 ? "+" : ""}
-                          {formatMoney(longPnl)})
+                    </div>
+                  )}
+
+                  {(held > 0 || (shortShares > 0 && shortPos)) && (
+                    <div className="mt-0.5 font-mono text-[10px] font-semibold">
+                      {held > 0 && (
+                        <span>
+                          <span className="text-emerald-400">+{held}sh</span>{" "}
+                          <span className={longPnl >= 0 ? "text-emerald-400" : "text-rose-400"}>
+                            ({longPnl >= 0 ? "+" : ""}
+                            {formatMoney(longPnl)})
+                          </span>
                         </span>
-                      </span>
-                    )}
-                    {shortShares > 0 && shortPos && (
-                      <span className="font-mono font-semibold">
-                        <span className="text-rose-400">-{shortShares}sh</span>{" "}
-                        <span className={shortPnl >= 0 ? "text-emerald-400" : "text-rose-400"}>
-                          ({shortPnl >= 0 ? "+" : ""}
-                          {formatMoney(shortPnl)})
+                      )}
+                      {shortShares > 0 && shortPos && (
+                        <span>
+                          <span className="text-rose-400">-{shortShares}sh</span>{" "}
+                          <span className={shortPnl >= 0 ? "text-emerald-400" : "text-rose-400"}>
+                            ({shortPnl >= 0 ? "+" : ""}
+                            {formatMoney(shortPnl)})
+                          </span>
                         </span>
-                      </span>
-                    )}
-                  </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2">

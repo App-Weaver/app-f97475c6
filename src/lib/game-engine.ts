@@ -495,37 +495,19 @@ function roundWeight(w: number): number {
   return Math.round(w * 10000) / 10000;
 }
 
-// Rebalance all other Jones 20 weights evenly when a delisted company is replaced
-export function rebalanceWeightsOnReplacement(
+export function sumWeights(stocks: Record<StockTicker, StockMarketState>): number {
+  let sum = 0;
+  for (const def of STOCK_DEFS) {
+    sum += stocks[def.ticker].indexWeight ?? 1;
+  }
+  return roundWeight(sum);
+}
+
+export function computeIndexValue(
   stocks: Record<StockTicker, StockMarketState>,
-  replacedSlot: StockTicker,
-  newWeight: number,
-): void {
-  const oldWeight = stocks[replacedSlot].indexWeight;
-  const diff = newWeight - oldWeight;
-  const others = STOCK_DEFS.map((d) => d.ticker).filter((t) => t !== replacedSlot);
-  const totalTarget = 20;
-
-  stocks[replacedSlot].indexWeight = roundWeight(newWeight);
-
-  if (others.length === 0) return;
-
-  // Evenly adjust all other companies by -diff / N
-  const perOtherDelta = -diff / others.length;
-  for (const t of others) {
-    stocks[t].indexWeight = Math.max(0.05, roundWeight(stocks[t].indexWeight + perOtherDelta));
-  }
-
-  // Re-normalize tiny rounding/floor drift across others so total weight stays exactly 20
-  const currentOthersSum = others.reduce((acc, t) => acc + stocks[t].indexWeight, 0);
-  const targetOthersSum = Math.max(0.5, totalTarget - stocks[replacedSlot].indexWeight);
-  const drift = targetOthersSum - currentOthersSum;
-  if (Math.abs(drift) > 0.0005) {
-    const corr = drift / others.length;
-    for (const t of others) {
-      stocks[t].indexWeight = Math.max(0.05, roundWeight(stocks[t].indexWeight + corr));
-    }
-  }
+  divisor: number,
+): number {
+  return roundCent(sumWeightedStockPrices(stocks) / Math.max(0.0001, divisor));
 }
 
 export function getPlayerNetShares(player: PlayerState, ticker: StockTicker): number {
@@ -605,12 +587,21 @@ export function createInitialGameState(
   setups: PlayerSetup[],
   config: GameConfig,
 ): GameState {
-  // Compute initial Jones 20 weights from starting market caps (clamped to [0.5, 1.5], summing to 20)
-  const rawCaps = STOCK_DEFS.map((d) => Math.sqrt(d.startPrice * d.sharesOutstanding));
-  const avgSqrtCap = rawCaps.reduce((a, b) => a + b, 0) / rawCaps.length;
-  const rawWeights = rawCaps.map((c) => Math.max(0.5, Math.min(1.5, c / Math.max(1, avgSqrtCap))));
-  const rawWeightSum = rawWeights.reduce((a, b) => a + b, 0);
-  const normWeights = rawWeights.map((w) => roundWeight((w / rawWeightSum) * STOCK_DEFS.length));
+  // Compute initial Jones 20 weights directly from starting market caps, summing to initial divisor 20
+  const initCaps = STOCK_DEFS.map((d) => d.startPrice * d.sharesOutstanding);
+  const totalInitCap = initCaps.reduce((a, b) => a + b, 0);
+  const normWeights = initCaps.map((c) =>
+    Math.max(0.0001, roundWeight((c / Math.max(1, totalInitCap)) * STOCK_DEFS.length)),
+  );
+  const weightSum = normWeights.reduce((a, b) => a + b, 0);
+  const weightDrift = roundWeight(STOCK_DEFS.length - weightSum);
+  if (weightDrift !== 0) {
+    let maxIdx = 0;
+    for (let i = 1; i < normWeights.length; i += 1) {
+      if (normWeights[i] > normWeights[maxIdx]) maxIdx = i;
+    }
+    normWeights[maxIdx] = roundWeight(normWeights[maxIdx] + weightDrift);
+  }
 
   const stocks = Object.fromEntries(
     STOCK_DEFS.map((def, idx) => {
@@ -650,10 +641,9 @@ export function createInitialGameState(
     }),
   ) as Record<StockTicker, StockMarketState>;
 
-  // Dow Jones-style weighted index ("Jones 20") starting at 100.00
-  const initialSum = sumWeightedStockPrices(stocks);
-  const initialDivisor = initialSum / 100;
-  const initialIndex = roundCent(initialSum / initialDivisor);
+  // Jones 20 index: initial divisor is 20 (sum of initial weights), value = sum(price * weight) / divisor
+  const initialDivisor = sumWeights(stocks);
+  const initialIndex = computeIndexValue(stocks, initialDivisor);
 
   const players: PlayerState[] = setups.slice(0, 12).map((s, idx) => ({
     id: s.id,
@@ -685,7 +675,7 @@ export function createInitialGameState(
     phase: "roll",
     marketCycle: "normal",
     lastDice: null,
-    lastSpaceEvent: `Opening Bell (${formatGameMonth(1)})! ${players.length} traders on the floor. ${INDEX_NAME} opens at 100.00.`,
+    lastSpaceEvent: `Opening Bell (${formatGameMonth(1)})! ${players.length} traders on the floor. ${INDEX_NAME} opens at ${initialIndex.toFixed(2)}.`,
     lastImpactKind: "none",
     stocks,
     indexDivisor: initialDivisor,
@@ -700,7 +690,7 @@ export function createInitialGameState(
         id: "open-bell",
         round: 1,
         headline: `Opening Bell — ${formatGameMonth(1)} (${formatDurationLabel(config.maxRounds)})`,
-        detail: `${players.length} traders start with ${formatMoney(config.startingCash)}. ${INDEX_NAME} opens at 100.00 across ${STOCK_DEFS.length} stocks.`,
+        detail: `${players.length} traders start with ${formatMoney(config.startingCash)}. ${INDEX_NAME} opens at ${initialIndex.toFixed(2)} across ${STOCK_DEFS.length} stocks.`,
         kind: "info",
       },
     ],
@@ -871,8 +861,7 @@ function applyPricePctMovesSplitsAndIndex(
     st.dividend = capDividend(st.dividend, st.price);
   }
 
-  // Record pre-split/pre-replacement weighted sum for exact Jones 20 Divisor continuity
-  const sumBeforeDivisorEvents = sumWeightedStockPrices(state.stocks);
+  // Track whether a split or company replacement occurred (divisor stays constant otherwise)
   let anyDivisorEvent = false;
 
   // Step 2: Check for Delisting (< $5M Market Cap), Non-Automatic Reverse Splits (<= $1.00), and Forward Splits (> $100)
@@ -909,14 +898,19 @@ function applyPricePctMovesSplitsAndIndex(
       }
       state.replacementCounter += 1;
 
-      const otherCaps = STOCK_DEFS.filter((d) => d.ticker !== t).map((d) =>
-        Math.sqrt(computeMarketCap(state.stocks[d.ticker])),
+      const remainingDefs = STOCK_DEFS.filter((d) => d.ticker !== t);
+      const sumRemainingWeights = remainingDefs.reduce(
+        (acc, d) => acc + (state.stocks[d.ticker].indexWeight ?? 1),
+        0,
       );
-      const avgOtherSqrt =
-        otherCaps.reduce((a, b) => a + b, 0) / Math.max(1, otherCaps.length);
-      const candSqrt = Math.sqrt(candidate.startPrice * candidate.sharesOutstanding);
-      const newWeight = roundWeight(
-        Math.max(0.5, Math.min(1.5, candSqrt / Math.max(1, avgOtherSqrt))),
+      const sumRemainingCaps = remainingDefs.reduce(
+        (acc, d) => acc + computeMarketCap(state.stocks[d.ticker]),
+        0,
+      );
+      const newCap = candidate.startPrice * candidate.sharesOutstanding;
+      const newWeight = Math.max(
+        0.0001,
+        roundWeight((newCap * sumRemainingWeights) / Math.max(1, sumRemainingCaps)),
       );
 
       const newDiv = computeTargetDividend(
@@ -939,7 +933,7 @@ function applyPricePctMovesSplitsAndIndex(
         history: [roundCent(candidate.startPrice)],
         dividend: newDiv,
         sharesOutstanding: candidate.sharesOutstanding,
-        indexWeight: oldWeight,
+        indexWeight: newWeight,
         analystRating: "Hold",
         lastEps: null,
         lastEarningsRound: 0,
@@ -948,7 +942,6 @@ function applyPricePctMovesSplitsAndIndex(
         reverseSplits: 0,
         recentSplits: [],
       };
-      rebalanceWeightsOnReplacement(state.stocks, t, newWeight);
       state.stocks[t].analystRating = computeAnalystRating(
         state.stocks[t],
         state.marketCycle,
@@ -959,7 +952,7 @@ function applyPricePctMovesSplitsAndIndex(
         id: `delist-${state.round}-${t}-${state.log.length}`,
         round: state.round,
         headline: `DELISTED: ${oldName} (${oldTicker}) → Replaced by ${candidate.name} (${candidate.displayTicker})`,
-        detail: `Market cap fell below $5M. All long/short positions cleared; ${INDEX_NAME} weights rebalanced (${oldWeight.toFixed(2)} → ${newWeight.toFixed(2)}).`,
+        detail: `Market cap fell below $5M. All long/short positions cleared; ${INDEX_NAME} weight ${oldWeight.toFixed(2)} → ${newWeight.toFixed(2)} (divisor updated).`,
         kind: "bear",
       });
       continue;
@@ -986,6 +979,8 @@ function applyPricePctMovesSplitsAndIndex(
         st.price = newPrice;
         st.dividend = capDividend(roundCent(st.dividend * factor), newPrice);
         st.sharesOutstanding = Math.max(1, Math.round(st.sharesOutstanding / factor));
+        // Reverse split 1:factor multiplies weight by 1/factor; no redistribution, divisor decreases
+        st.indexWeight = Math.max(0.0001, roundWeight((st.indexWeight ?? 1) / factor));
         st.reverseSplits = (st.reverseSplits ?? 0) + 1;
         st.recentSplits = [
           ...(st.recentSplits ?? []),
@@ -1041,6 +1036,8 @@ function applyPricePctMovesSplitsAndIndex(
         // Dividend splits at the same ratio as the stock price, capped at 10%
         st.dividend = capDividend(roundCent(st.dividend / ratio), newPrice);
         st.sharesOutstanding = Math.round(st.sharesOutstanding * ratio);
+        // Forward split ratio:1 multiplies weight by ratio; no redistribution, divisor increases
+        st.indexWeight = roundWeight((st.indexWeight ?? 1) * ratio);
         st.splits += 1;
         st.recentSplits = [
           ...(st.recentSplits ?? []),
@@ -1081,18 +1078,14 @@ function applyPricePctMovesSplitsAndIndex(
     st.analystRating = computeAnalystRating(st, state.marketCycle);
   }
 
-  // Step 3: Update Jones 20 weighted index with exact divisor continuity
-  const sumAfterDivisorEvents = sumWeightedStockPrices(state.stocks);
+  // Step 3: Update Jones 20 weighted index (sum(price * weight) / divisor; divisor = sum of weights, changes only on split or replacement)
   state.prevIndexValue = state.indexValue;
 
-  if (anyDivisorEvent && sumBeforeDivisorEvents > 0 && sumAfterDivisorEvents > 0) {
-    state.indexDivisor =
-      state.indexDivisor * (sumAfterDivisorEvents / sumBeforeDivisorEvents);
+  if (anyDivisorEvent) {
+    state.indexDivisor = sumWeights(state.stocks);
   }
 
-  const nextIndex = roundCent(
-    sumAfterDivisorEvents / Math.max(0.0001, state.indexDivisor),
-  );
+  const nextIndex = computeIndexValue(state.stocks, state.indexDivisor);
   state.indexValue = nextIndex;
   state.indexHistory = [...state.indexHistory.slice(-23), nextIndex];
 
