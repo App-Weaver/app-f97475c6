@@ -215,7 +215,7 @@ export function StockTickerBoard({
           })}
         </div>
 
-        <div className="max-h-[560px] space-y-1.5 overflow-y-auto pr-0.5">
+        <div className="max-h-[560px] space-y-1.5 overflow-y-auto pr-0.5 pb-3">
           {sortedDefs.map((def) => {
             const st = game.stocks[def.ticker];
             const sym = st.displayTicker ?? def.ticker;

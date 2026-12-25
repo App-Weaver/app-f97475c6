@@ -573,16 +573,46 @@ export function createInitialGameState(
   setups: PlayerSetup[],
   config: GameConfig,
 ): GameState {
+  let rng = config.seed || 197001;
+
   const stocks = Object.fromEntries(
     STOCK_DEFS.map((def, idx) => {
-      const initDiv = computeTargetDividend(
-        def.startPrice,
-        def.sharesOutstanding,
+      let pRoll: number;
+      let cRoll: number;
+      let dRoll: number;
+      [pRoll, rng] = nextRandom(rng);
+      [cRoll, rng] = nextRandom(rng);
+      [dRoll, rng] = nextRandom(rng);
+
+      // Reasonable seeded starting variation for price (±22%, clamped to $15-$98 so no immediate split/reverse-split)
+      const priceFactor = 0.78 + pRoll * 0.44;
+      const startPrice = roundCent(
+        Math.max(15, Math.min(98, def.startPrice * priceFactor)),
+      );
+
+      // Reasonable seeded starting variation for market cap (0.72x to 1.28x baseline)
+      const capFactor = 0.72 + cRoll * 0.56;
+      const targetCap = def.startPrice * def.sharesOutstanding * capFactor;
+      const sharesOutstanding = Math.max(
+        5_000_000,
+        Math.round(targetCap / Math.max(1, startPrice) / 1_000_000) * 1_000_000,
+      );
+
+      // Reasonable seeded starting variation for dividend (0.75x to 1.25x) when the company wants a dividend
+      const baseDiv = computeTargetDividend(
+        startPrice,
+        sharesOutstanding,
         def.dividendPreference,
       );
+      const divFactor = 0.75 + dRoll * 0.5;
+      const initDiv =
+        baseDiv > 0
+          ? capDividend(Math.max(0.1, roundCent(baseDiv * divFactor)), startPrice)
+          : 0;
+
       const earningsOffset = (idx % 3) as 0 | 1 | 2;
       const initialJanEps =
-        earningsOffset === 0 ? roundCent(def.startPrice * 0.022) : null;
+        earningsOffset === 0 ? roundCent(startPrice * 0.022) : null;
       const st: StockMarketState = {
         displayTicker: def.ticker,
         name: def.name,
@@ -591,12 +621,12 @@ export function createInitialGameState(
         volatility: def.volatility,
         dividendPreference: def.dividendPreference,
         earningsOffset,
-        startPrice: roundCent(def.startPrice),
-        price: roundCent(def.startPrice),
-        prevPrice: roundCent(def.startPrice),
-        history: [roundCent(def.startPrice)],
+        startPrice,
+        price: startPrice,
+        prevPrice: startPrice,
+        history: [startPrice],
         dividend: initDiv,
-        sharesOutstanding: def.sharesOutstanding,
+        sharesOutstanding,
         analystRating: "Hold",
         lastEps: initialJanEps,
         lastEarningsRound: earningsOffset === 0 ? 1 : 0,
@@ -638,7 +668,7 @@ export function createInitialGameState(
   return {
     id: `smg-${config.seed}-${Date.now().toString(36)}`,
     config,
-    rngState: config.seed || 197001,
+    rngState: rng,
     round: 1,
     currentPlayerIndex: 0,
     phase: "roll",

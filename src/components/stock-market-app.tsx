@@ -1049,7 +1049,7 @@ export function StockMarketApp() {
       )}
 
       {/* Main Content */}
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-3 px-3 pt-3 pb-36 sm:pb-28">
+      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-3 px-3 pt-3 pb-64 sm:pb-44">
         {view === "solo" && (
           <SoloSetupPanel
             cpus={cpuRoster}
