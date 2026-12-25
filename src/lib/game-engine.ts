@@ -509,7 +509,8 @@ function clampDollarPrice(n: number): number {
   return Math.max(1, Math.round(n));
 }
 
-const REVERSE_SPLIT_FACTORS = [5, 8, 10, 12, 15, 20] as const;
+// Maximum reverse split ratio is 1:25 (1 new share per 25 held); deeper ratios like 1:50 are possible
+const REVERSE_SPLIT_FACTORS = [25, 30, 35, 40, 50] as const;
 
 function applyPriceDeltasSplitsAndIndex(
   state: GameState,
@@ -539,11 +540,17 @@ function applyPriceDeltasSplitsAndIndex(
     const st = state.stocks[t];
 
     if (st.price <= 1) {
-      // Dynamic reverse split at $1; lowest reverse split ratio is 1:20 (1 new share per 20 held)
+      // Dynamic reverse split at $1; maximum ratio is 1:25 (e.g. 1:25 up to 1:50, never 1:5)
       let rv: number;
       [rv, rng] = nextRandom(rng);
       const factor = REVERSE_SPLIT_FACTORS[Math.floor(rv * REVERSE_SPLIT_FACTORS.length)];
-      const newPrice = Math.ceil(st.price * factor);
+      const oldPrice = st.price;
+      const newPrice = Math.ceil(oldPrice * factor);
+      const scale = newPrice / Math.max(1, oldPrice);
+
+      // Split-adjust historical chart prices and prevPrice so the chart never jumps up on a reverse split
+      st.history = st.history.map((p) => Number((p * scale).toFixed(4)));
+      st.prevPrice = Math.round(st.prevPrice * scale);
       st.price = newPrice;
       st.reverseSplits = (st.reverseSplits ?? 0) + 1;
       reverseSplitOccurred = true;
@@ -590,6 +597,11 @@ function applyPriceDeltasSplitsAndIndex(
         const oldPrice = st.price;
         // If stock split leaves price with a decimal, round UP
         const newPrice = Math.ceil(oldPrice / ratio);
+        const scale = newPrice / Math.max(1, oldPrice);
+
+        // Split-adjust historical chart prices and prevPrice so the chart never jumps down on a forward split
+        st.history = st.history.map((p) => Number((p * scale).toFixed(4)));
+        st.prevPrice = Math.round(st.prevPrice * scale);
         st.price = newPrice;
         st.splits += 1;
         splitOccurred = true;

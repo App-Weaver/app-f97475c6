@@ -12,8 +12,8 @@ function MiniSparkline({ history, up, width = 48 }: { history: number[]; up: boo
     return <div className="h-5 w-12 rounded bg-slate-800/60" />;
   }
   const min = Math.min(...history);
-  const max = Math.max(...history, min + 1);
-  const range = Math.max(1, max - min);
+  const max = Math.max(...history);
+  const range = Math.max(0.01, max - min);
   const pts = history
     .map((val, idx) => {
       const x = (idx / (history.length - 1)) * (width - 2) + 1;
