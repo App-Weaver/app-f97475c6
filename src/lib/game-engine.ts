@@ -24,6 +24,10 @@ export type CpuDifficulty = "rookie" | "broker" | "shark" | "tycoon";
 export type MarketCycle = "bull" | "normal" | "bear";
 export type GameMode = "solo" | "daily" | "online";
 export type TurnPhase = "roll" | "trade" | "finished";
+export type DividendPreference = "none" | "low" | "moderate" | "high";
+export type AnalystRating = "Buy" | "Hold" | "Sell";
+
+export const DELIST_MARKET_CAP = 5_000_000;
 
 export interface StockDef {
   ticker: StockTicker;
@@ -42,34 +46,65 @@ export interface StockDef {
     | "Aerospace";
   startPrice: number;
   dividend: number;
+  dividendPreference: DividendPreference;
   sharesOutstanding: number; // Initial shares outstanding for market cap calculation
   volatility: "low" | "medium" | "high";
   accent: string;
 }
 
+export interface ReplacementCompanyDef {
+  displayTicker: string;
+  name: string;
+  sector: StockDef["sector"];
+  startPrice: number;
+  sharesOutstanding: number;
+  volatility: StockDef["volatility"];
+  dividendPreference: DividendPreference;
+  accent: string;
+}
+
 export const STOCK_DEFS: StockDef[] = [
   // Original 10 Avalon Hill 1970 Stocks
-  { ticker: "AA", name: "Alcoa", sector: "Metals", startPrice: 60, dividend: 3, sharesOutstanding: 120_000_000, volatility: "medium", accent: "#64748b" },
-  { ticker: "AMO", name: "American Motors", sector: "Auto", startPrice: 30, dividend: 1, sharesOutstanding: 50_000_000, volatility: "high", accent: "#dc2626" },
-  { ticker: "T", name: "AT&T", sector: "Utility", startPrice: 80, dividend: 5, sharesOutstanding: 550_000_000, volatility: "low", accent: "#0284c7" },
-  { ticker: "GM", name: "General Motors", sector: "Auto", startPrice: 70, dividend: 4, sharesOutstanding: 285_000_000, volatility: "medium", accent: "#2563eb" },
-  { ticker: "IBM", name: "IBM", sector: "Tech", startPrice: 100, dividend: 3, sharesOutstanding: 115_000_000, volatility: "high", accent: "#4f46e5" },
-  { ticker: "MYG", name: "Maytag", sector: "Consumer", startPrice: 50, dividend: 3, sharesOutstanding: 40_000_000, volatility: "low", accent: "#0d9488" },
-  { ticker: "NG", name: "National Gypsum", sector: "Materials", startPrice: 40, dividend: 2, sharesOutstanding: 35_000_000, volatility: "high", accent: "#d97706" },
-  { ticker: "SO", name: "Standard Oil", sector: "Energy", startPrice: 80, dividend: 4, sharesOutstanding: 220_000_000, volatility: "medium", accent: "#b45309" },
-  { ticker: "TY", name: "Tri-Continental", sector: "Trust", startPrice: 50, dividend: 3, sharesOutstanding: 65_000_000, volatility: "low", accent: "#15803d" },
-  { ticker: "X", name: "U.S. Steel", sector: "Metals", startPrice: 60, dividend: 3, sharesOutstanding: 90_000_000, volatility: "medium", accent: "#334155" },
+  { ticker: "AA", name: "Alcoa", sector: "Metals", startPrice: 60, dividend: 1.5, dividendPreference: "low", sharesOutstanding: 120_000_000, volatility: "medium", accent: "#64748b" },
+  { ticker: "AMO", name: "American Motors", sector: "Auto", startPrice: 30, dividend: 0, dividendPreference: "none", sharesOutstanding: 50_000_000, volatility: "high", accent: "#dc2626" },
+  { ticker: "T", name: "AT&T", sector: "Utility", startPrice: 80, dividend: 5, dividendPreference: "high", sharesOutstanding: 550_000_000, volatility: "low", accent: "#0284c7" },
+  { ticker: "GM", name: "General Motors", sector: "Auto", startPrice: 70, dividend: 3.2, dividendPreference: "moderate", sharesOutstanding: 285_000_000, volatility: "medium", accent: "#2563eb" },
+  { ticker: "IBM", name: "IBM", sector: "Tech", startPrice: 100, dividend: 2.0, dividendPreference: "low", sharesOutstanding: 115_000_000, volatility: "high", accent: "#4f46e5" },
+  { ticker: "MYG", name: "Maytag", sector: "Consumer", startPrice: 50, dividend: 2.8, dividendPreference: "high", sharesOutstanding: 40_000_000, volatility: "low", accent: "#0d9488" },
+  { ticker: "NG", name: "National Gypsum", sector: "Materials", startPrice: 40, dividend: 0, dividendPreference: "none", sharesOutstanding: 35_000_000, volatility: "high", accent: "#d97706" },
+  { ticker: "SO", name: "Standard Oil", sector: "Energy", startPrice: 80, dividend: 3.5, dividendPreference: "moderate", sharesOutstanding: 220_000_000, volatility: "medium", accent: "#b45309" },
+  { ticker: "TY", name: "Tri-Continental", sector: "Trust", startPrice: 50, dividend: 3, dividendPreference: "high", sharesOutstanding: 65_000_000, volatility: "low", accent: "#15803d" },
+  { ticker: "X", name: "U.S. Steel", sector: "Metals", startPrice: 60, dividend: 2.4, dividendPreference: "moderate", sharesOutstanding: 90_000_000, volatility: "medium", accent: "#334155" },
   // 10 Additional Classic 1970 Wall Street Stocks
-  { ticker: "GE", name: "General Electric", sector: "Industrials", startPrice: 75, dividend: 3.5, sharesOutstanding: 180_000_000, volatility: "medium", accent: "#0369a1" },
-  { ticker: "KO", name: "Coca-Cola", sector: "Consumer", startPrice: 85, dividend: 2.8, sharesOutstanding: 110_000_000, volatility: "low", accent: "#b91c1c" },
-  { ticker: "EK", name: "Eastman Kodak", sector: "Tech", startPrice: 72, dividend: 2.2, sharesOutstanding: 160_000_000, volatility: "high", accent: "#ca8a04" },
-  { ticker: "S", name: "Sears Roebuck", sector: "Retail", startPrice: 68, dividend: 2.6, sharesOutstanding: 155_000_000, volatility: "medium", accent: "#1d4ed8" },
-  { ticker: "DD", name: "DuPont", sector: "Materials", startPrice: 92, dividend: 4.2, sharesOutstanding: 95_000_000, volatility: "medium", accent: "#991b1b" },
-  { ticker: "BA", name: "Boeing", sector: "Aerospace", startPrice: 38, dividend: 1.2, sharesOutstanding: 60_000_000, volatility: "high", accent: "#1e40af" },
-  { ticker: "PG", name: "Procter & Gamble", sector: "Consumer", startPrice: 64, dividend: 2.5, sharesOutstanding: 130_000_000, volatility: "low", accent: "#0f766e" },
-  { ticker: "MMM", name: "3M Company", sector: "Industrials", startPrice: 88, dividend: 2.9, sharesOutstanding: 105_000_000, volatility: "medium", accent: "#be123c" },
-  { ticker: "XRX", name: "Xerox", sector: "Tech", startPrice: 96, dividend: 1.8, sharesOutstanding: 80_000_000, volatility: "high", accent: "#7c3aed" },
-  { ticker: "TX", name: "Texaco", sector: "Energy", startPrice: 54, dividend: 3.1, sharesOutstanding: 200_000_000, volatility: "medium", accent: "#c2410c" },
+  { ticker: "GE", name: "General Electric", sector: "Industrials", startPrice: 75, dividend: 3.0, dividendPreference: "moderate", sharesOutstanding: 180_000_000, volatility: "medium", accent: "#0369a1" },
+  { ticker: "KO", name: "Coca-Cola", sector: "Consumer", startPrice: 85, dividend: 2.8, dividendPreference: "moderate", sharesOutstanding: 110_000_000, volatility: "low", accent: "#b91c1c" },
+  { ticker: "EK", name: "Eastman Kodak", sector: "Tech", startPrice: 72, dividend: 0, dividendPreference: "none", sharesOutstanding: 160_000_000, volatility: "high", accent: "#ca8a04" },
+  { ticker: "S", name: "Sears Roebuck", sector: "Retail", startPrice: 68, dividend: 1.6, dividendPreference: "low", sharesOutstanding: 155_000_000, volatility: "medium", accent: "#1d4ed8" },
+  { ticker: "DD", name: "DuPont", sector: "Materials", startPrice: 92, dividend: 3.8, dividendPreference: "moderate", sharesOutstanding: 95_000_000, volatility: "medium", accent: "#991b1b" },
+  { ticker: "BA", name: "Boeing", sector: "Aerospace", startPrice: 38, dividend: 0, dividendPreference: "none", sharesOutstanding: 60_000_000, volatility: "high", accent: "#1e40af" },
+  { ticker: "PG", name: "Procter & Gamble", sector: "Consumer", startPrice: 64, dividend: 2.5, dividendPreference: "moderate", sharesOutstanding: 130_000_000, volatility: "low", accent: "#0f766e" },
+  { ticker: "MMM", name: "3M Company", sector: "Industrials", startPrice: 88, dividend: 1.9, dividendPreference: "low", sharesOutstanding: 105_000_000, volatility: "medium", accent: "#be123c" },
+  { ticker: "XRX", name: "Xerox", sector: "Tech", startPrice: 96, dividend: 0, dividendPreference: "none", sharesOutstanding: 80_000_000, volatility: "high", accent: "#7c3aed" },
+  { ticker: "TX", name: "Texaco", sector: "Energy", startPrice: 54, dividend: 2.6, dividendPreference: "moderate", sharesOutstanding: 200_000_000, volatility: "medium", accent: "#c2410c" },
+];
+
+export const REPLACEMENT_COMPANIES: ReplacementCompanyDef[] = [
+  { displayTicker: "HON", name: "Honeywell", sector: "Industrials", startPrice: 66, sharesOutstanding: 90_000_000, volatility: "medium", dividendPreference: "low", accent: "#0e7490" },
+  { displayTicker: "CAT", name: "Caterpillar", sector: "Industrials", startPrice: 58, sharesOutstanding: 110_000_000, volatility: "medium", dividendPreference: "moderate", accent: "#ca8a04" },
+  { displayTicker: "F", name: "Ford Motor", sector: "Auto", startPrice: 46, sharesOutstanding: 175_000_000, volatility: "medium", dividendPreference: "moderate", accent: "#1d4ed8" },
+  { displayTicker: "DIS", name: "Walt Disney", sector: "Consumer", startPrice: 74, sharesOutstanding: 65_000_000, volatility: "high", dividendPreference: "none", accent: "#7c3aed" },
+  { displayTicker: "PEP", name: "PepsiCo", sector: "Consumer", startPrice: 52, sharesOutstanding: 130_000_000, volatility: "low", dividendPreference: "moderate", accent: "#2563eb" },
+  { displayTicker: "JNJ", name: "Johnson & Johnson", sector: "Consumer", startPrice: 78, sharesOutstanding: 140_000_000, volatility: "low", dividendPreference: "moderate", accent: "#dc2626" },
+  { displayTicker: "MRK", name: "Merck & Co.", sector: "Consumer", startPrice: 82, sharesOutstanding: 120_000_000, volatility: "low", dividendPreference: "moderate", accent: "#0f766e" },
+  { displayTicker: "MCD", name: "McDonald's", sector: "Retail", startPrice: 48, sharesOutstanding: 85_000_000, volatility: "high", dividendPreference: "none", accent: "#d97706" },
+  { displayTicker: "TXN", name: "Texas Instruments", sector: "Tech", startPrice: 70, sharesOutstanding: 70_000_000, volatility: "high", dividendPreference: "none", accent: "#be123c" },
+  { displayTicker: "HPQ", name: "Hewlett-Packard", sector: "Tech", startPrice: 62, sharesOutstanding: 80_000_000, volatility: "high", dividendPreference: "none", accent: "#0284c7" },
+  { displayTicker: "DOW", name: "Dow Chemical", sector: "Materials", startPrice: 64, sharesOutstanding: 135_000_000, volatility: "medium", dividendPreference: "moderate", accent: "#b91c1c" },
+  { displayTicker: "MOB", name: "Mobil Oil", sector: "Energy", startPrice: 68, sharesOutstanding: 195_000_000, volatility: "medium", dividendPreference: "high", accent: "#c2410c" },
+  { displayTicker: "RCA", name: "RCA Corp", sector: "Tech", startPrice: 44, sharesOutstanding: 95_000_000, volatility: "high", dividendPreference: "low", accent: "#4338ca" },
+  { displayTicker: "DE", name: "Deere & Co.", sector: "Industrials", startPrice: 56, sharesOutstanding: 100_000_000, volatility: "medium", dividendPreference: "moderate", accent: "#15803d" },
+  { displayTicker: "IP", name: "Int'l Paper", sector: "Materials", startPrice: 49, sharesOutstanding: 90_000_000, volatility: "medium", dividendPreference: "moderate", accent: "#334155" },
+  { displayTicker: "MOT", name: "Motorola", sector: "Tech", startPrice: 55, sharesOutstanding: 75_000_000, volatility: "high", dividendPreference: "none", accent: "#6d28d9" },
 ];
 
 export const INDEX_NAME = `Jones ${STOCK_DEFS.length}`;
@@ -100,6 +135,84 @@ export function quantizePct(rawPct: number): number {
 export function capDividend(dividend: number, price: number): number {
   const maxDiv = roundCent(price * 0.1);
   return Math.max(0, Math.min(maxDiv, roundCent(dividend)));
+}
+
+// Market-cap and company-preference driven dividend calculator
+export function computeTargetDividend(
+  price: number,
+  sharesOutstanding: number,
+  preference: DividendPreference,
+): number {
+  if (preference === "none") return 0;
+  const marketCap = price * sharesOutstanding;
+  if (marketCap < 50_000_000) return 0;
+
+  const capScale =
+    marketCap >= 15_000_000_000
+      ? 1.22
+      : marketCap >= 5_000_000_000
+        ? 1.05
+        : marketCap >= 1_000_000_000
+          ? 0.85
+          : 0.55;
+
+  const baseYield =
+    preference === "high" ? 0.056 : preference === "moderate" ? 0.036 : 0.018;
+
+  return capDividend(roundCent(price * baseYield * capScale), price);
+}
+
+export function computeAnalystRating(
+  st: StockMarketState,
+  marketCycle: MarketCycle,
+): AnalystRating {
+  const cap = computeMarketCap(st);
+  if (cap < 25_000_000 || st.price <= 1.5) return "Sell";
+
+  let score = 0;
+  // Valuation relative to starting price
+  const relPrice = st.price / Math.max(1, st.startPrice);
+  if (relPrice < 0.72) score += 20;
+  else if (relPrice < 0.92) score += 10;
+  else if (relPrice > 1.55) score -= 18;
+  else if (relPrice > 1.25) score -= 8;
+
+  // Recent momentum
+  const pctMove = (st.price - st.prevPrice) / Math.max(0.01, st.prevPrice);
+  score += Math.max(-14, Math.min(14, pctMove * 140));
+
+  // Moving average trend across recent history
+  if (st.history.length >= 4) {
+    const recent = st.history.slice(-5);
+    const avg = recent.reduce((acc, v) => acc + v, 0) / recent.length;
+    const vsAvg = (st.price - avg) / Math.max(0.01, avg);
+    score += Math.max(-10, Math.min(10, vsAvg * 90));
+  }
+
+  // Quarterly EPS health
+  if (st.lastEps !== null) {
+    const epsYield = st.lastEps / Math.max(0.01, st.price);
+    if (epsYield >= 0.025) score += 14;
+    else if (epsYield > 0) score += 5;
+    else score -= 18;
+  }
+
+  // Dividend yield support
+  const divYield = st.dividend / Math.max(0.01, st.price);
+  if (divYield >= 0.05) score += 9;
+  else if (divYield >= 0.025) score += 4;
+
+  // Market cap strength
+  if (cap >= 5_000_000_000) score += 5;
+  else if (cap < 200_000_000) score -= 8;
+
+  // Macro cycle
+  if (marketCycle === "bull") score += 7;
+  else if (marketCycle === "bear") score -= 7;
+
+  if (score >= 15) return "Buy";
+  if (score <= -12) return "Sell";
+  return "Hold";
 }
 
 export function formatMoney(n: number): string {
@@ -268,15 +381,27 @@ export interface PlayerState {
 }
 
 export interface StockMarketState {
+  displayTicker: string;
+  name: string;
+  sector: StockDef["sector"];
+  accent: string;
+  volatility: StockDef["volatility"];
+  dividendPreference: DividendPreference;
+  startPrice: number;
   price: number;
   prevPrice: number;
   history: number[];
   dividend: number;
   sharesOutstanding: number;
+  indexWeight: number;
+  analystRating: AnalystRating;
   lastEps: number | null;
   lastEarningsRound: number;
   splits: number;
   reverseSplits: number;
+  lastSplitLabel: string | null;
+  lastSplitKind: "forward" | "reverse" | null;
+  lastSplitRound: number | null;
 }
 
 export interface TickerEvent {
@@ -312,6 +437,7 @@ export interface GameState {
   indexValue: number;
   prevIndexValue: number;
   indexHistory: number[];
+  replacementCounter: number;
   players: PlayerState[];
   pendingTurnTrades: Record<string, TurnTradeAccumulator>;
   log: TickerEvent[];
@@ -349,12 +475,50 @@ function emptyHoldings(): Record<StockTicker, number> {
   return Object.fromEntries(STOCK_DEFS.map((s) => [s.ticker, 0])) as Record<StockTicker, number>;
 }
 
-function sumAllStockPrices(stocks: Record<StockTicker, StockMarketState>): number {
+function sumWeightedStockPrices(stocks: Record<StockTicker, StockMarketState>): number {
   let sum = 0;
   for (const def of STOCK_DEFS) {
-    sum += stocks[def.ticker].price;
+    const st = stocks[def.ticker];
+    sum += st.price * (st.indexWeight ?? 1);
   }
   return sum;
+}
+
+function roundWeight(w: number): number {
+  return Math.round(w * 10000) / 10000;
+}
+
+// Rebalance all other Jones 20 weights evenly when a delisted company is replaced
+export function rebalanceWeightsOnReplacement(
+  stocks: Record<StockTicker, StockMarketState>,
+  replacedSlot: StockTicker,
+  newWeight: number,
+): void {
+  const oldWeight = stocks[replacedSlot].indexWeight;
+  const diff = newWeight - oldWeight;
+  const others = STOCK_DEFS.map((d) => d.ticker).filter((t) => t !== replacedSlot);
+  const totalTarget = 20;
+
+  stocks[replacedSlot].indexWeight = roundWeight(newWeight);
+
+  if (others.length === 0) return;
+
+  // Evenly adjust all other companies by -diff / N
+  const perOtherDelta = -diff / others.length;
+  for (const t of others) {
+    stocks[t].indexWeight = Math.max(0.05, roundWeight(stocks[t].indexWeight + perOtherDelta));
+  }
+
+  // Re-normalize tiny rounding/floor drift across others so total weight stays exactly 20
+  const currentOthersSum = others.reduce((acc, t) => acc + stocks[t].indexWeight, 0);
+  const targetOthersSum = Math.max(0.5, totalTarget - stocks[replacedSlot].indexWeight);
+  const drift = targetOthersSum - currentOthersSum;
+  if (Math.abs(drift) > 0.0005) {
+    const corr = drift / others.length;
+    for (const t of others) {
+      stocks[t].indexWeight = Math.max(0.05, roundWeight(stocks[t].indexWeight + corr));
+    }
+  }
 }
 
 export function getPlayerNetShares(player: PlayerState, ticker: StockTicker): number {
@@ -434,25 +598,50 @@ export function createInitialGameState(
   setups: PlayerSetup[],
   config: GameConfig,
 ): GameState {
+  // Compute initial Jones 20 weights from starting market caps (clamped to [0.5, 1.5], summing to 20)
+  const rawCaps = STOCK_DEFS.map((d) => Math.sqrt(d.startPrice * d.sharesOutstanding));
+  const avgSqrtCap = rawCaps.reduce((a, b) => a + b, 0) / rawCaps.length;
+  const rawWeights = rawCaps.map((c) => Math.max(0.5, Math.min(1.5, c / Math.max(1, avgSqrtCap))));
+  const rawWeightSum = rawWeights.reduce((a, b) => a + b, 0);
+  const normWeights = rawWeights.map((w) => roundWeight((w / rawWeightSum) * STOCK_DEFS.length));
+
   const stocks = Object.fromEntries(
-    STOCK_DEFS.map((def) => [
-      def.ticker,
-      {
+    STOCK_DEFS.map((def, idx) => {
+      const initDiv = computeTargetDividend(
+        def.startPrice,
+        def.sharesOutstanding,
+        def.dividendPreference,
+      );
+      const st: StockMarketState = {
+        displayTicker: def.ticker,
+        name: def.name,
+        sector: def.sector,
+        accent: def.accent,
+        volatility: def.volatility,
+        dividendPreference: def.dividendPreference,
+        startPrice: roundCent(def.startPrice),
         price: roundCent(def.startPrice),
         prevPrice: roundCent(def.startPrice),
         history: [roundCent(def.startPrice)],
-        dividend: capDividend(def.dividend, def.startPrice),
+        dividend: initDiv,
         sharesOutstanding: def.sharesOutstanding,
+        indexWeight: normWeights[idx],
+        analystRating: "Hold",
         lastEps: null,
         lastEarningsRound: 0,
         splits: 0,
         reverseSplits: 0,
-      },
-    ]),
+        lastSplitLabel: null,
+        lastSplitKind: null,
+        lastSplitRound: null,
+      };
+      st.analystRating = computeAnalystRating(st, "normal");
+      return [def.ticker, st];
+    }),
   ) as Record<StockTicker, StockMarketState>;
 
-  // Dow Jones-style price-weighted index ("Jones 20") starting at 100.00
-  const initialSum = sumAllStockPrices(stocks);
+  // Dow Jones-style weighted index ("Jones 20") starting at 100.00
+  const initialSum = sumWeightedStockPrices(stocks);
   const initialDivisor = initialSum / 100;
   const initialIndex = roundCent(initialSum / initialDivisor);
 
@@ -493,6 +682,7 @@ export function createInitialGameState(
     indexValue: initialIndex,
     prevIndexValue: initialIndex,
     indexHistory: [initialIndex],
+    replacementCounter: 0,
     players,
     pendingTurnTrades: {},
     log: [
@@ -671,14 +861,99 @@ function applyPricePctMovesSplitsAndIndex(
     st.dividend = capDividend(st.dividend, st.price);
   }
 
-  // Record pre-split sum for exact Dow Divisor adjustment
-  const sumBeforeSplits = sumAllStockPrices(state.stocks);
+  // Record pre-split/pre-replacement weighted sum for exact Jones 20 Divisor continuity
+  const sumBeforeDivisorEvents = sumWeightedStockPrices(state.stocks);
   let anyDivisorEvent = false;
 
-  // Step 2: Check for Non-Automatic Reverse Splits (at or below $1.00) and Lower-Probability Forward Splits (> $100)
+  // Step 2: Check for Delisting (< $5M Market Cap), Non-Automatic Reverse Splits (<= $1.00), and Forward Splits (> $100)
   for (const def of STOCK_DEFS) {
     const t = def.ticker;
     const st = state.stocks[t];
+
+    // Delist below $5,000,000 market cap: clear all players' positions, replace company, reweight Jones 20
+    if (computeMarketCap(st) < DELIST_MARKET_CAP) {
+      const oldName = st.name;
+      const oldTicker = st.displayTicker;
+      const oldWeight = st.indexWeight;
+
+      for (const p of state.players) {
+        p.holdings[t] = 0;
+        p.avgCost[t] = 0;
+        delete p.shorts[t];
+      }
+
+      const activeTickers = new Set(
+        STOCK_DEFS.map((d) => state.stocks[d.ticker].displayTicker),
+      );
+      let candidate =
+        REPLACEMENT_COMPANIES[state.replacementCounter % REPLACEMENT_COMPANIES.length];
+      for (let i = 0; i < REPLACEMENT_COMPANIES.length; i += 1) {
+        const pick =
+          REPLACEMENT_COMPANIES[
+            (state.replacementCounter + i) % REPLACEMENT_COMPANIES.length
+          ];
+        if (!activeTickers.has(pick.displayTicker)) {
+          candidate = pick;
+          break;
+        }
+      }
+      state.replacementCounter += 1;
+
+      const otherCaps = STOCK_DEFS.filter((d) => d.ticker !== t).map((d) =>
+        Math.sqrt(computeMarketCap(state.stocks[d.ticker])),
+      );
+      const avgOtherSqrt =
+        otherCaps.reduce((a, b) => a + b, 0) / Math.max(1, otherCaps.length);
+      const candSqrt = Math.sqrt(candidate.startPrice * candidate.sharesOutstanding);
+      const newWeight = roundWeight(
+        Math.max(0.5, Math.min(1.5, candSqrt / Math.max(1, avgOtherSqrt))),
+      );
+
+      const newDiv = computeTargetDividend(
+        candidate.startPrice,
+        candidate.sharesOutstanding,
+        candidate.dividendPreference,
+      );
+
+      state.stocks[t] = {
+        displayTicker: candidate.displayTicker,
+        name: candidate.name,
+        sector: candidate.sector,
+        accent: candidate.accent,
+        volatility: candidate.volatility,
+        dividendPreference: candidate.dividendPreference,
+        startPrice: roundCent(candidate.startPrice),
+        price: roundCent(candidate.startPrice),
+        prevPrice: roundCent(candidate.startPrice),
+        history: [roundCent(candidate.startPrice)],
+        dividend: newDiv,
+        sharesOutstanding: candidate.sharesOutstanding,
+        indexWeight: oldWeight,
+        analystRating: "Hold",
+        lastEps: null,
+        lastEarningsRound: 0,
+        splits: 0,
+        reverseSplits: 0,
+        lastSplitLabel: null,
+        lastSplitKind: null,
+        lastSplitRound: null,
+      };
+      rebalanceWeightsOnReplacement(state.stocks, t, newWeight);
+      state.stocks[t].analystRating = computeAnalystRating(
+        state.stocks[t],
+        state.marketCycle,
+      );
+      anyDivisorEvent = true;
+
+      state.log.unshift({
+        id: `delist-${state.round}-${t}-${state.log.length}`,
+        round: state.round,
+        headline: `DELISTED: ${oldName} (${oldTicker}) → Replaced by ${candidate.name} (${candidate.displayTicker})`,
+        detail: `Market cap fell below $5M. All long/short positions cleared; ${INDEX_NAME} weights rebalanced (${oldWeight.toFixed(2)} → ${newWeight.toFixed(2)}).`,
+        kind: "bear",
+      });
+      continue;
+    }
 
     if (st.price <= 1) {
       // Reverse split may occur at or below $1.00, but it is NOT automatic
@@ -702,6 +977,9 @@ function applyPricePctMovesSplitsAndIndex(
         st.dividend = capDividend(roundCent(st.dividend * factor), newPrice);
         st.sharesOutstanding = Math.max(1, Math.round(st.sharesOutstanding / factor));
         st.reverseSplits = (st.reverseSplits ?? 0) + 1;
+        st.lastSplitLabel = `1:${factor}`;
+        st.lastSplitKind = "reverse";
+        st.lastSplitRound = state.round;
         reverseSplitOccurred = true;
         anyDivisorEvent = true;
 
@@ -720,7 +998,7 @@ function applyPricePctMovesSplitsAndIndex(
         state.log.unshift({
           id: `rsplit-${state.round}-${t}-${state.log.length}`,
           round: state.round,
-          headline: `1:${factor} REVERSE SPLIT: ${def.name} (${t})`,
+          headline: `1:${factor} REVERSE SPLIT: ${st.name} (${st.displayTicker})`,
           detail: `Consolidated from ${formatMoney(oldPrice)} to ${formatMoney(newPrice)}/sh (fractional shares rounded up).`,
           kind: "bear",
         });
@@ -748,6 +1026,9 @@ function applyPricePctMovesSplitsAndIndex(
         st.dividend = capDividend(roundCent(st.dividend / ratio), newPrice);
         st.sharesOutstanding = Math.round(st.sharesOutstanding * ratio);
         st.splits += 1;
+        st.lastSplitLabel = `${ratio}:1`;
+        st.lastSplitKind = "forward";
+        st.lastSplitRound = state.round;
         splitOccurred = true;
         anyDivisorEvent = true;
 
@@ -767,7 +1048,7 @@ function applyPricePctMovesSplitsAndIndex(
         state.log.unshift({
           id: `split-${state.round}-${t}-${state.log.length}`,
           round: state.round,
-          headline: `${ratio}:1 SPLIT: ${def.name} (${t})!`,
+          headline: `${ratio}:1 SPLIT: ${st.name} (${st.displayTicker})!`,
           detail: `Split ${formatMoney(oldPrice)} → ${formatMoney(newPrice)}/sh; dividend adjusted to ${formatMoney(st.dividend)}/sh; shares ×${ratio}.`,
           kind: "split",
         });
@@ -775,17 +1056,21 @@ function applyPricePctMovesSplitsAndIndex(
     }
 
     st.history = [...st.history.slice(-19), st.price];
+    st.analystRating = computeAnalystRating(st, state.marketCycle);
   }
 
-  // Step 3: Update Jones 20 price-weighted index with exact divisor continuity
-  const sumAfterSplits = sumAllStockPrices(state.stocks);
+  // Step 3: Update Jones 20 weighted index with exact divisor continuity
+  const sumAfterDivisorEvents = sumWeightedStockPrices(state.stocks);
   state.prevIndexValue = state.indexValue;
 
-  if (anyDivisorEvent && sumBeforeSplits > 0 && sumAfterSplits > 0) {
-    state.indexDivisor = state.indexDivisor * (sumAfterSplits / sumBeforeSplits);
+  if (anyDivisorEvent && sumBeforeDivisorEvents > 0 && sumAfterDivisorEvents > 0) {
+    state.indexDivisor =
+      state.indexDivisor * (sumAfterDivisorEvents / sumBeforeDivisorEvents);
   }
 
-  const nextIndex = roundCent(sumAfterSplits / Math.max(0.0001, state.indexDivisor));
+  const nextIndex = roundCent(
+    sumAfterDivisorEvents / Math.max(0.0001, state.indexDivisor),
+  );
   state.indexValue = nextIndex;
   state.indexHistory = [...state.indexHistory.slice(-23), nextIndex];
 
@@ -814,7 +1099,7 @@ function runQuarterlyEarningsAndDividends(
     const cycleTilt =
       state.marketCycle === "bull" ? 0.22 : state.marketCycle === "bear" ? -0.22 : 0.04;
     const volScale =
-      def.volatility === "high" ? 1.35 : def.volatility === "medium" ? 1.0 : 0.65;
+      st.volatility === "high" ? 1.35 : st.volatility === "medium" ? 1.0 : 0.65;
     const surprise = (eRoll * 2 - 1 + cycleTilt) * volScale;
 
     // Quarterly EPS in dollars per share (~2.2% of stock price baseline +/- surprise)
@@ -831,37 +1116,50 @@ function runQuarterlyEarningsAndDividends(
 
     if (Math.abs(priceImpactPct) >= 0.055) {
       highlights.push(
-        `${t} EPS ${eps >= 0 ? formatMoney(eps) : `-${formatMoney(Math.abs(eps))}`}/sh (${priceImpactPct >= 0 ? "+" : ""}${(priceImpactPct * 100).toFixed(2)}%)`,
+        `${st.displayTicker} EPS ${eps >= 0 ? formatMoney(eps) : `-${formatMoney(Math.abs(eps))}`}/sh (${priceImpactPct >= 0 ? "+" : ""}${(priceImpactPct * 100).toFixed(2)}%)`,
       );
     }
 
-    // Quarterly Dividend Decision: raise, lower, or drop if performing poorly; capped at 10% of price
+    // Quarterly Dividend Decision driven by market cap, company preference, and earnings; capped at 10%
     const oldDiv = st.dividend;
+    const mktCap = computeMarketCap(st);
+    const targetDiv = computeTargetDividend(st.price, st.sharesOutstanding, st.dividendPreference);
     let nextDiv = oldDiv;
-    const struggling = eps < 0 || st.price < def.startPrice * 0.35 || st.price <= 5;
-    const thriving = eps > baseEps * 1.18 && st.price >= def.startPrice * 0.7;
+    const struggling = eps < 0 || st.price < st.startPrice * 0.35 || mktCap < 250_000_000 || st.price <= 5;
+    const thriving = eps > baseEps * 1.15 && st.price >= st.startPrice * 0.7 && mktCap >= 1_000_000_000;
 
     if (struggling && oldDiv > 0) {
-      if (dRoll < 0.38 || st.price <= 2) {
-        // Drop dividend completely
+      if (dRoll < 0.4 || st.price <= 2 || mktCap < 50_000_000) {
         nextDiv = 0;
-        divChanges.push(`${t} dropped div`);
-      } else if (dRoll < 0.8) {
-        // Cut dividend 20%–40%
+        divChanges.push(`${st.displayTicker} dropped div`);
+      } else if (dRoll < 0.82) {
         nextDiv = roundCent(oldDiv * (0.6 + dRoll * 0.25));
         if (nextDiv < oldDiv) {
-          divChanges.push(`${t} cut div → ${formatMoney(nextDiv)}`);
+          divChanges.push(`${st.displayTicker} cut div → ${formatMoney(nextDiv)}`);
         }
       }
     } else if (thriving) {
-      if (oldDiv === 0 && dRoll < 0.45) {
-        nextDiv = capDividend(roundCent(st.price * 0.02), st.price);
-        if (nextDiv > 0) divChanges.push(`${t} reinstated div ${formatMoney(nextDiv)}`);
-      } else if (oldDiv > 0 && dRoll < 0.42) {
-        nextDiv = roundCent(oldDiv * (1.06 + dRoll * 0.2));
-        nextDiv = capDividend(nextDiv, st.price);
+      if (oldDiv === 0) {
+        const initChance =
+          st.dividendPreference === "none"
+            ? mktCap >= 15_000_000_000
+              ? 0.15
+              : 0.0
+            : 0.55;
+        if (dRoll < initChance) {
+          nextDiv = capDividend(
+            Math.max(targetDiv, roundCent(st.price * 0.015)),
+            st.price,
+          );
+          if (nextDiv > 0) {
+            divChanges.push(`${st.displayTicker} started div ${formatMoney(nextDiv)}`);
+          }
+        }
+      } else if (oldDiv > 0 && dRoll < 0.45) {
+        const desired = Math.max(oldDiv * (1.06 + dRoll * 0.18), targetDiv);
+        nextDiv = capDividend(roundCent(desired), st.price);
         if (nextDiv > oldDiv) {
-          divChanges.push(`${t} raised div → ${formatMoney(nextDiv)}`);
+          divChanges.push(`${st.displayTicker} raised div → ${formatMoney(nextDiv)}`);
         }
       }
     }
@@ -930,17 +1228,18 @@ function flushPendingTurnTrades(state: GameState, player: PlayerState): void {
     let headline = "";
     let detail = "";
 
+    const sym = state.stocks[acc.ticker]?.displayTicker ?? acc.ticker;
     if (acc.type === "buy") {
-      headline = `${player.name} bought +${acc.shares} ${acc.ticker} @ ${avgPx}`;
+      headline = `${player.name} bought +${acc.shares} ${sym} @ ${avgPx}`;
       detail = `Spent ${formatMoney(acc.totalCashImpact)}${feeNote}.`;
     } else if (acc.type === "sell") {
-      headline = `${player.name} sold ${acc.shares} ${acc.ticker} @ ${avgPx}`;
+      headline = `${player.name} sold ${acc.shares} ${sym} @ ${avgPx}`;
       detail = `Net proceeds ${formatMoney(acc.totalCashImpact)}${feeNote}.`;
     } else if (acc.type === "short") {
-      headline = `${player.name} shorted -${acc.shares} ${acc.ticker} @ ${avgPx}`;
+      headline = `${player.name} shorted -${acc.shares} ${sym} @ ${avgPx}`;
       detail = `Shorted ${acc.shares} shares${feeNote}.`;
     } else {
-      headline = `${player.name} covered ${acc.shares} ${acc.ticker} @ ${avgPx}`;
+      headline = `${player.name} covered ${acc.shares} ${sym} @ ${avgPx}`;
       detail = `Short P&L: ${acc.totalCashImpact >= 0 ? "+" : ""}${formatMoney(acc.totalCashImpact)}${feeNote}.`;
     }
 
@@ -1014,8 +1313,9 @@ export function rollDiceAndAdvance(state: GameState): GameState {
 
     const cycleBias =
       next.marketCycle === "bull" ? 0.62 : next.marketCycle === "bear" ? 0.36 : 0.5;
+    const vol = next.stocks[def.ticker].volatility;
     const maxPct =
-      def.volatility === "high" ? 0.115 : def.volatility === "medium" ? 0.0725 : 0.0425;
+      vol === "high" ? 0.115 : vol === "medium" ? 0.0725 : 0.0425;
     const stepPct = quantizePct(0.0025 + magRoll * maxPct);
 
     if (dirRoll < cycleBias - 0.1) {
@@ -1066,7 +1366,7 @@ export function rollDiceAndAdvance(state: GameState): GameState {
     }
     case "bull": {
       for (const def of STOCK_DEFS) {
-        const boost = def.volatility === "high" ? 0.085 : 0.0475;
+        const boost = next.stocks[def.ticker].volatility === "high" ? 0.085 : 0.0475;
         basePctDeltas[def.ticker] = quantizePct((basePctDeltas[def.ticker] ?? 0) + boost);
       }
       notes.push(`${space.label}! Broad rally lifts stock prices across Wall Street.`);
@@ -1075,7 +1375,7 @@ export function rollDiceAndAdvance(state: GameState): GameState {
     }
     case "bear": {
       for (const def of STOCK_DEFS) {
-        const drop = def.volatility === "high" ? -0.0925 : -0.0525;
+        const drop = next.stocks[def.ticker].volatility === "high" ? -0.0925 : -0.0525;
         basePctDeltas[def.ticker] = quantizePct((basePctDeltas[def.ticker] ?? 0) + drop);
       }
       notes.push(`${space.label}! Sellers pressure the tape — dip-buying & short profits!`);
@@ -1131,7 +1431,7 @@ export function rollDiceAndAdvance(state: GameState): GameState {
     }
     case "shakeout": {
       for (const def of STOCK_DEFS) {
-        if (def.volatility === "high") {
+        if (next.stocks[def.ticker].volatility === "high") {
           let sr: number;
           [sr, rng] = nextRandom(rng);
           const swing = sr > 0.45 ? 0.095 : -0.1075;

@@ -1,6 +1,7 @@
 import {
+  DELIST_MARKET_CAP,
   STOCK_DEFS,
-  STOCK_MAP,
+  computeMarketCap,
   computeRemainingShortCapacity,
   roundCent,
   type CpuDifficulty,
@@ -20,25 +21,25 @@ export const DIFFICULTY_META: Record<
   rookie: {
     label: "Rookie",
     badge: "LVL 1",
-    blurb: "Timid trader; holds too much cash and occasionally chases spikes.",
+    blurb: "Follows analyst Buy/Sell ratings, avoids distressed names, keeps a modest safety reserve.",
     color: "#64748b",
   },
   broker: {
     label: "Broker",
     badge: "LVL 2",
-    blurb: "Balanced floor trader; builds steady dividend & blue-chip positions.",
+    blurb: "Disciplined value & dividend allocator; diversifies into Buy-rated blue chips and trims winners.",
     color: "#0284c7",
   },
   shark: {
     label: "Shark",
     badge: "LVL 3",
-    blurb: "Aggressive momentum player; buys Bear dips, shorts weak names, uses margin.",
+    blurb: "Tactical cycle trader; rides momentum, shorts Sell-rated laggards, uses margin selectively.",
     color: "#d97706",
   },
   tycoon: {
     label: "Tycoon",
     badge: "LVL 4",
-    blurb: "Master strategist; hunts >$100 splits, avoids $1 reverse splits, optimizes yield.",
+    blurb: "Elite Wall Street operator; combines EPS, analyst ratings, split targets, shorting, and optimal sizing.",
     color: "#dc2626",
   },
 };
@@ -48,52 +49,125 @@ function scoreStockForBuy(
   ticker: StockTicker,
   difficulty: CpuDifficulty,
   rngVal: number,
+  currentlyHeldCount: number,
 ): number {
-  const def = STOCK_MAP[ticker];
   const st = state.stocks[ticker];
+  const mktCap = computeMarketCap(st);
+
+  // Never buy stocks on the brink of <$5M delisting or reverse-split distress
+  if (mktCap < DELIST_MARKET_CAP * 3 || st.price <= 1.25) {
+    return -500;
+  }
+
   const yieldRatio = st.dividend / Math.max(0.01, st.price);
-  const delta = st.price - st.prevPrice;
-  const nearSplit = st.price >= 95;
-  const epsBonus = st.lastEps !== null ? (st.lastEps > 0 ? 8 : -10) : 0;
+  const pctMove = (st.price - st.prevPrice) / Math.max(0.01, st.prevPrice);
+  const relPrice = st.price / Math.max(1, st.startPrice);
+  const epsYield = st.lastEps !== null ? st.lastEps / Math.max(0.01, st.price) : 0;
+  const ratingScore =
+    st.analystRating === "Buy" ? 26 : st.analystRating === "Sell" ? -28 : 4;
+
+  // Moving average trend across recent history
+  let trendBonus = 0;
+  if (st.history.length >= 4) {
+    const recent = st.history.slice(-5);
+    const avg = recent.reduce((a, b) => a + b, 0) / recent.length;
+    trendBonus = Math.max(-15, Math.min(15, ((st.price - avg) / Math.max(0.01, avg)) * 110));
+  }
+
+  // Slight diversification bonus so CPUs don't go 100% all-in on one ticker
+  const divPenalty = currentlyHeldCount > 0 ? -6 : 6;
 
   if (difficulty === "rookie") {
-    return rngVal * 50 + (delta > 0 ? 12 : -5);
+    return (
+      ratingScore * 0.85 +
+      yieldRatio * 260 +
+      (pctMove > 0 ? 8 : -4) +
+      (epsYield > 0 ? 6 : -8) +
+      rngVal * 16 +
+      divPenalty * 0.5
+    );
   }
 
   if (difficulty === "broker") {
-    let score = yieldRatio * 420 + rngVal * 15 + epsBonus * 0.5;
-    if (def.volatility === "low") score += 10;
-    if (st.price < def.startPrice && st.price > 10) score += 8;
+    let score =
+      ratingScore * 1.05 +
+      yieldRatio * 520 +
+      epsYield * 450 +
+      trendBonus * 0.5 +
+      divPenalty +
+      rngVal * 9;
+    if (st.volatility === "low") score += state.marketCycle === "bear" ? 16 : 8;
+    if (relPrice < 0.85 && mktCap >= 200_000_000) score += 16;
+    if (st.price <= 5) score -= 18;
     return score;
   }
 
   if (difficulty === "shark") {
-    let score = yieldRatio * 320 + rngVal * 10 + epsBonus;
-    if (state.marketCycle === "bull" && delta > 0) score += 18;
-    if (state.marketCycle === "bear" && st.price < def.startPrice * 0.85 && st.price > 10) score += 22;
-    if (nearSplit) score += 18;
-    if (def.volatility === "high" && state.marketCycle === "bull") score += 14;
+    let score =
+      ratingScore * 1.2 +
+      yieldRatio * 380 +
+      epsYield * 620 +
+      trendBonus * 0.9 +
+      divPenalty +
+      rngVal * 6;
+    if (state.marketCycle === "bull") {
+      score += st.volatility === "high" ? 20 : 8;
+      if (pctMove > 0) score += 14;
+    } else if (state.marketCycle === "bear") {
+      score += st.volatility === "low" ? 18 : -10;
+      if (relPrice < 0.8 && mktCap >= 500_000_000) score += 20;
+    }
+    if (st.price > 100 && st.price <= 130) score += 18;
+    if (st.price <= 4) score -= 28;
     return score;
   }
 
-  // Tycoon: calculates expected value from >$100 split chance, dynamic dividend yield, EPS, cycle, and avoiding <=$1 crashes
-  let score = yieldRatio * 480 + rngVal * 6 + epsBonus * 1.25;
-  if (st.price > 100) {
-    score += 24;
-  } else if (st.price >= 88) {
-    score += 14;
+  // Tycoon: full multi-factor expected value (analyst rating, EPS yield, dynamic dividend, split band, cycle beta, market cap safety)
+  let score =
+    ratingScore * 1.35 +
+    yieldRatio * 560 +
+    epsYield * 820 +
+    trendBonus * 1.05 +
+    divPenalty * 1.2 +
+    rngVal * 3.5;
+
+  if (st.price > 100 && st.price <= 130) {
+    score += 22; // Prime 2:1 split window
+  } else if (st.price >= 88 && st.price <= 100) {
+    score += 12;
   }
-  if (st.price <= 5) {
-    score -= 22; // Avoid distressed / reverse-split zone
-  } else if (st.price <= def.startPrice * 0.75) {
-    score += 24;
-  }
+  if (mktCap >= 5_000_000_000) score += 8;
+  if (st.price <= 5 || mktCap < 100_000_000) score -= 35;
+  else if (relPrice <= 0.78) score += 24;
+
   if (state.marketCycle === "bull") {
-    score += def.volatility === "high" ? 18 : 8;
+    score += st.volatility === "high" ? 22 : 10;
+    if (pctMove > 0) score += 12;
   } else if (state.marketCycle === "bear") {
-    score += def.volatility === "low" ? 18 : -10;
+    score += st.volatility === "low" ? 22 : -14;
   }
-  if (delta > 0 && st.price >= 80) score += 12;
+  return score;
+}
+
+function scoreStockForShort(state: GameState, ticker: StockTicker): number {
+  const st = state.stocks[ticker];
+  const mktCap = computeMarketCap(st);
+  // Don't short right at delisting threshold (positions wipe on delist) or penny stocks
+  if (mktCap < DELIST_MARKET_CAP * 4 || st.price < 15) return -500;
+
+  let score = 0;
+  if (st.analystRating === "Sell") score += 32;
+  else if (st.analystRating === "Buy") score -= 35;
+
+  const pctMove = (st.price - st.prevPrice) / Math.max(0.01, st.prevPrice);
+  if (pctMove < 0) score += Math.min(20, Math.abs(pctMove) * 180);
+
+  if (st.lastEps !== null && st.lastEps < 0) score += 20;
+  if (st.dividend === 0) score += 6;
+  if (st.volatility === "high") score += 14;
+  if (state.marketCycle === "bear") score += 18;
+  else if (state.marketCycle === "bull") score -= 24;
+
   return score;
 }
 
@@ -112,7 +186,6 @@ export function decideCpuTrades(state: GameState): TradeAction[] {
   const isNearEnd = maxRds !== null && state.round >= maxRds - 1;
   const isFinalRound = maxRds !== null && state.round >= maxRds;
 
-  // Track which tickers are currently shorted or held so we never violate exclusive Long/Short
   const activeShorts = new Set<StockTicker>();
   const activeLongs = new Set<StockTicker>();
   for (const def of STOCK_DEFS) {
@@ -120,121 +193,154 @@ export function decideCpuTrades(state: GameState): TradeAction[] {
     if ((player.shorts[def.ticker]?.shares || 0) > 0) activeShorts.add(def.ticker);
   }
 
-  // 1. Cover profitable or risky shorts first
+  // 1. Smart short covering (profit target, stop-loss, analyst Buy flip, or delisting protection)
   for (const def of STOCK_DEFS) {
     const sh = player.shorts[def.ticker];
     if (!sh || sh.shares <= 0) continue;
-    const price = state.stocks[def.ticker].price;
-    const gainPerShare = sh.entryPrice - price;
-    if (
-      gainPerShare >= 12 ||
-      (state.marketCycle === "bull" && gainPerShare >= -5) ||
-      isNearEnd
-    ) {
+    const st = state.stocks[def.ticker];
+    const pctProfit = (sh.entryPrice - st.price) / Math.max(0.01, sh.entryPrice);
+    const nearDelist = computeMarketCap(st) < DELIST_MARKET_CAP * 4;
+    const shouldCover =
+      isNearEnd ||
+      nearDelist ||
+      pctProfit >= (diff === "tycoon" ? 0.2 : 0.16) ||
+      pctProfit <= -0.16 ||
+      st.analystRating === "Buy" ||
+      (state.marketCycle === "bull" && pctProfit >= -0.05);
+
+    if (shouldCover) {
       actions.push({ type: "cover", ticker: def.ticker, shares: sh.shares });
-      simCash += gainPerShare * sh.shares - fee;
+      simCash = roundCent(simCash + (sh.entryPrice - st.price) * sh.shares - fee);
       activeShorts.delete(def.ticker);
     }
   }
 
-  // 2. Margin loan management (Shark & Tycoon)
-  if (diff === "shark" || diff === "tycoon") {
+  // 2. Smart margin loan management (Broker, Shark, Tycoon)
+  if (diff !== "rookie") {
+    const maxLoan = diff === "tycoon" ? 6000 : diff === "shark" ? 4000 : 2000;
     if (
       state.marketCycle === "bull" &&
-      simLoan < (diff === "tycoon" ? 4000 : 2000) &&
+      simLoan < maxLoan &&
       !isNearEnd &&
-      simCash < 2500
+      simCash < 2200
     ) {
       actions.push({ type: "borrow_loan" });
-      simCash += 2000;
+      simCash = roundCent(simCash + 2000);
       simLoan += 2000;
     } else if (
       simLoan >= 2000 &&
-      (state.marketCycle === "bear" || isNearEnd) &&
-      simCash >= 2600
+      (state.marketCycle === "bear" || isNearEnd || simCash >= 4800) &&
+      simCash >= 2400
     ) {
       actions.push({ type: "repay_loan" });
-      simCash -= 2000;
+      simCash = roundCent(simCash - 2000);
       simLoan -= 2000;
     }
   }
 
-  // 3. Evaluate selling existing holdings
+  // 3. Evaluate selling existing holdings (percentage-based profit taking, delisting exit, Sell-rating trim)
   for (const def of STOCK_DEFS) {
     const held = player.holdings[def.ticker] || 0;
     if (held <= 0) continue;
-    const price = state.stocks[def.ticker].price;
-    const basis = player.avgCost[def.ticker] || def.startPrice;
-    const gain = price - basis;
+    const st = state.stocks[def.ticker];
+    const basis = player.avgCost[def.ticker] || st.startPrice;
+    const pctGain = (st.price - basis) / Math.max(0.01, basis);
+    const mktCap = computeMarketCap(st);
+    const inSplitWindow = st.price > 100 && st.price <= 130;
+
+    // All CPUs exit longs before a <$5M delisting wipes them out
+    if (mktCap < DELIST_MARKET_CAP * 4 || st.price <= 1.1) {
+      actions.push({ type: "sell", ticker: def.ticker, shares: held });
+      simCash = roundCent(simCash + held * st.price - fee);
+      activeLongs.delete(def.ticker);
+      continue;
+    }
 
     if (diff === "rookie") {
-      let rv: number;
-      [rv, rng] = nextRandom(rng);
-      if ((gain <= -10 && rv < 0.45) || (gain >= 15 && rv < 0.4)) {
-        const sellQty = Math.max(1, Math.floor(held / 2));
+      if (st.analystRating === "Sell" || pctGain >= 0.3 || pctGain <= -0.22) {
+        const sellQty = st.analystRating === "Sell" ? held : Math.max(1, Math.floor(held * 0.5));
         actions.push({ type: "sell", ticker: def.ticker, shares: sellQty });
-        simCash += sellQty * price - fee;
+        simCash = roundCent(simCash + sellQty * st.price - fee);
         if (sellQty >= held) activeLongs.delete(def.ticker);
       }
     } else if (diff === "broker") {
-      if (gain >= 28 && price < 98) {
-        const sellQty = Math.max(1, Math.floor(held / 2));
+      if (st.analystRating === "Sell" && pctGain > -0.1) {
+        actions.push({ type: "sell", ticker: def.ticker, shares: held });
+        simCash = roundCent(simCash + held * st.price - fee);
+        activeLongs.delete(def.ticker);
+      } else if (pctGain >= 0.38 && !inSplitWindow) {
+        const sellQty = Math.max(1, Math.floor(held * 0.5));
         actions.push({ type: "sell", ticker: def.ticker, shares: sellQty });
-        simCash += sellQty * price - fee;
+        simCash = roundCent(simCash + sellQty * st.price - fee);
         if (sellQty >= held) activeLongs.delete(def.ticker);
       }
-    } else if (diff === "shark" || diff === "tycoon") {
-      const aboveSplitZone = price >= 98;
-      if (!aboveSplitZone && state.marketCycle === "bear" && def.volatility === "high" && gain >= 10) {
+    } else {
+      // Shark & Tycoon: rotate out of Sell-rated or bear-exposed high-vol names into stronger Buy setups
+      const bearDump =
+        state.marketCycle === "bear" &&
+        st.volatility === "high" &&
+        st.analystRating !== "Buy" &&
+        pctGain >= 0.08;
+      const sellSignal =
+        st.analystRating === "Sell" &&
+        !inSplitWindow &&
+        (st.lastEps === null || st.lastEps <= 0 || pctGain >= 0.05);
+      const takeProfits = pctGain >= (diff === "tycoon" ? 0.55 : 0.45) && !inSplitWindow;
+
+      if (bearDump || sellSignal) {
         actions.push({ type: "sell", ticker: def.ticker, shares: held });
-        simCash += held * price - fee;
+        simCash = roundCent(simCash + held * st.price - fee);
         activeLongs.delete(def.ticker);
-      } else if (gain >= 42 && !aboveSplitZone) {
-        const sellQty = Math.max(1, Math.floor(held / 2));
+      } else if (takeProfits) {
+        const sellQty = Math.max(1, Math.floor(held * 0.45));
         actions.push({ type: "sell", ticker: def.ticker, shares: sellQty });
-        simCash += sellQty * price - fee;
+        simCash = roundCent(simCash + sellQty * st.price - fee);
         if (sellQty >= held) activeLongs.delete(def.ticker);
       }
     }
   }
 
-  // 4. Short selling opportunity in Bear Market (Shark & Tycoon) — respects exclusive position & 50% cap
+  // 4. Tactical short selling (Shark & Tycoon in Bear or weak Normal markets) — respects exclusive position & 50% cap
   if (
     (diff === "shark" || diff === "tycoon") &&
-    state.marketCycle === "bear" &&
+    state.marketCycle !== "bull" &&
     !isFinalRound &&
     simCash >= fee
   ) {
     const remainingShortCap = computeRemainingShortCapacity(player, state.stocks);
-    const shortCandidate = STOCK_DEFS.filter(
-      (d) =>
-        d.volatility === "high" &&
-        state.stocks[d.ticker].price >= 45 &&
-        !activeLongs.has(d.ticker) &&
-        !activeShorts.has(d.ticker),
-    ).sort((a, b) => state.stocks[b.ticker].price - state.stocks[a.ticker].price)[0];
+    const shortCandidates = STOCK_DEFS.filter(
+      (d) => !activeLongs.has(d.ticker) && !activeShorts.has(d.ticker),
+    )
+      .map((d) => ({
+        ticker: d.ticker,
+        price: state.stocks[d.ticker].price,
+        score: scoreStockForShort(state, d.ticker),
+      }))
+      .filter((c) => c.score >= (diff === "tycoon" ? 28 : 34))
+      .sort((a, b) => b.score - a.score);
 
-    if (shortCandidate && remainingShortCap >= state.stocks[shortCandidate.ticker].price * 5) {
-      const p = state.stocks[shortCandidate.ticker].price;
-      const maxShares = Math.floor(remainingShortCap / p);
-      const qty = Math.min(20, Math.max(5, Math.floor(maxShares / 2)));
-      if (qty > 0 && qty * p <= remainingShortCap) {
-        actions.push({ type: "short", ticker: shortCandidate.ticker, shares: qty });
-        activeShorts.add(shortCandidate.ticker);
-        simCash -= fee;
+    const bestShort = shortCandidates[0];
+    if (bestShort && remainingShortCap >= bestShort.price * 5) {
+      const maxShares = Math.floor(remainingShortCap / bestShort.price);
+      const targetRatio = diff === "tycoon" ? 0.45 : 0.35;
+      const qty = Math.min(40, Math.max(5, Math.floor(maxShares * targetRatio)));
+      if (qty > 0 && qty * bestShort.price <= remainingShortCap) {
+        actions.push({ type: "short", ticker: bestShort.ticker, shares: qty });
+        activeShorts.add(bestShort.ticker);
+        simCash = roundCent(simCash - fee);
       }
     }
   }
 
-  // 5. Buy top-ranked stocks (never buy a stock currently shorted!)
+  // 5. Diversified buying of top-ranked stocks (never buy a shorted ticker)
   const cashReserve =
     diff === "rookie"
-      ? 3500
+      ? 1400
       : diff === "broker"
-        ? 1500
+        ? 800
         : diff === "shark"
-          ? 800
-          : 500;
+          ? 400
+          : 200;
 
   if (simCash > cashReserve + fee) {
     const scored = STOCK_DEFS.filter((def) => !activeShorts.has(def.ticker))
@@ -244,24 +350,32 @@ export function decideCpuTrades(state: GameState): TradeAction[] {
         return {
           ticker: def.ticker,
           price: state.stocks[def.ticker].price,
-          score: scoreStockForBuy(state, def.ticker, diff, rv),
+          score: scoreStockForBuy(
+            state,
+            def.ticker,
+            diff,
+            rv,
+            player.holdings[def.ticker] || 0,
+          ),
         };
       })
+      .filter((c) => c.score > 5)
       .sort((a, b) => b.score - a.score);
 
-    const maxPicks = diff === "rookie" ? 1 : 2;
+    const maxPicks = diff === "rookie" ? 2 : diff === "broker" ? 2 : 3;
     let picks = 0;
     for (const candidate of scored) {
       if (picks >= maxPicks) break;
-      const spendable = simCash - cashReserve - fee;
-      if (spendable < candidate.price * 10) continue;
-      const maxBudget =
-        picks === 0 && maxPicks > 1 ? roundCent(spendable * 0.65) : spendable;
-      const lots = Math.floor(maxBudget / (candidate.price * 10));
-      if (lots <= 0) continue;
-      const shares = lots * 10;
-      actions.push({ type: "buy", ticker: candidate.ticker, shares });
-      simCash = roundCent(simCash - (shares * candidate.price + fee));
+      const spendable = roundCent(simCash - cashReserve - fee);
+      if (spendable < candidate.price * 5) continue;
+      const splitFrac = picks === 0 ? (maxPicks >= 3 ? 0.48 : 0.6) : picks === 1 ? 0.6 : 1.0;
+      const maxBudget = roundCent(spendable * splitFrac);
+      const rawShares = Math.floor(maxBudget / candidate.price);
+      const qty = rawShares >= 10 ? Math.floor(rawShares / 5) * 5 : rawShares;
+      if (qty <= 0) continue;
+      actions.push({ type: "buy", ticker: candidate.ticker, shares: qty });
+      simCash = roundCent(simCash - qty * candidate.price - fee);
+      activeLongs.add(candidate.ticker);
       picks += 1;
     }
   }
@@ -270,15 +384,16 @@ export function decideCpuTrades(state: GameState): TradeAction[] {
 }
 
 export function runCompleteCpuTurn(state: GameState): GameState {
-  if (state.phase === "finished") return state;
-  const player = state.players[state.currentPlayerIndex];
-  if (!player || !player.isCpu) return state;
-
-  let next = state.phase === "roll" ? rollDiceAndAdvance(state) : state;
-  const actions = decideCpuTrades(next);
-  for (const act of actions) {
-    next = executeTrade(next, act);
+  let next = state;
+  if (next.phase === "roll") {
+    next = rollDiceAndAdvance(next);
   }
-  next = endPlayerTurn(next);
+  if (next.phase === "trade") {
+    const trades = decideCpuTrades(next);
+    for (const act of trades) {
+      next = executeTrade(next, act);
+    }
+    next = endPlayerTurn(next);
+  }
   return next;
 }

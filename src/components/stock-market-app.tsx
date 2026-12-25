@@ -859,10 +859,10 @@ export function StockMarketApp() {
           .map((d) => `${d.ticker}:${me.holdings[d.ticker]}sh@$${activeGame.stocks[d.ticker].price}`)
           .join(", ") || "No stocks held"
       : "Unknown";
-    const marketSummary = STOCK_DEFS.map(
-      (d) =>
-        `${d.ticker}=${formatMoney(activeGame.stocks[d.ticker].price)}(div${formatMoney(activeGame.stocks[d.ticker].dividend)})`,
-    ).join(" ");
+    const marketSummary = STOCK_DEFS.map((d) => {
+      const st = activeGame.stocks[d.ticker];
+      return `${st.displayTicker ?? d.ticker}=${formatMoney(st.price)}(div${formatMoney(st.dividend)},${st.analystRating ?? "Hold"})`;
+    }).join(" ");
     const snapshot = `Month ${formatGameMonth(activeGame.round)} (${activeGame.round}/${activeGame.config.maxRounds ?? "Endless"}). ${INDEX_NAME}: ${activeGame.indexValue.toFixed(2)}. Cycle: ${activeGame.marketCycle}. Player cash: ${formatMoney(me?.cash ?? 0)}, loan: ${formatMoney(me?.loan ?? 0)}, net worth: ${formatMoney(me ? computePlayerNetWorth(me, activeGame.stocks) : 0)}. Holdings: ${holdingsSummary}. Tape: ${marketSummary}.`;
 
     try {
@@ -1445,18 +1445,29 @@ export function StockMarketApp() {
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                   <div className="flex items-center gap-1.5 truncate">
                     <span
-                      style={{ backgroundColor: selectedDef.accent }}
+                      style={{ backgroundColor: selectedStock.accent ?? selectedDef.accent }}
                       className="rounded px-1.5 py-0.5 font-mono text-[11px] font-black text-white"
                     >
-                      {selectedTicker}
+                      {selectedStock.displayTicker ?? selectedTicker}
                     </span>
                     <span className="font-mono font-bold text-white">{formatMoney(selectedStock.price)}</span>
+                    <span
+                      className={`rounded border px-1 py-0.5 font-mono text-[9px] font-bold uppercase ${
+                        selectedStock.analystRating === "Buy"
+                          ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                          : selectedStock.analystRating === "Sell"
+                            ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
+                            : "border-amber-500/35 bg-amber-500/10 text-amber-200"
+                      }`}
+                    >
+                      {selectedStock.analystRating ?? "Hold"}
+                    </span>
                     {selectedHeld > 0 ? (
-                      <span className="font-mono font-semibold text-emerald-300">
+                      <span className="font-mono font-semibold text-emerald-400">
                         Long +{selectedHeld}sh
                       </span>
                     ) : selectedShortShares > 0 ? (
-                      <span className="font-mono font-semibold text-rose-300">
+                      <span className="font-mono font-semibold text-rose-400">
                         Short -{selectedShortShares}sh
                       </span>
                     ) : (

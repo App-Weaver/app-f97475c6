@@ -69,7 +69,7 @@ export function StockTickerBoard({
 
   return (
     <div className="space-y-2.5">
-      {/* Dow Jones-Style Index Banner ("Jones 20", starts at 100.00) */}
+      {/* Dow Jones-Style Weighted Index Banner ("Jones 20", starts at 100.00) */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-gradient-to-r from-[#0e1e24] via-[#0c181f] to-[#0d1d1c] px-3 py-2.5 shadow-lg">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
@@ -77,11 +77,11 @@ export function StockTickerBoard({
               {INDEX_NAME.toUpperCase()}
             </span>
             <span className="text-[11px] font-semibold text-slate-300">
-              Dow-Style {STOCK_DEFS.length}-Stock Average
+              Weighted {STOCK_DEFS.length}-Stock Average
             </span>
           </div>
           <div className="mt-0.5 font-mono text-[10px] text-slate-400">
-            Divisor {game.indexDivisor.toFixed(4)} · Split-adjusted · Quarterly EPS &amp; Dividends
+            Divisor {game.indexDivisor.toFixed(4)} · Auto-rebalanced on &lt;$5M delistings · Analyst Ratings
           </div>
         </div>
 
@@ -118,13 +118,19 @@ export function StockTickerBoard({
             NYSE 1970 Tape ({STOCK_DEFS.length} Stocks)
           </h2>
           <span className="font-mono text-[11px] text-slate-400">
-            $0.01 ticks · Split &gt;$100 · Rev Split ≤$1
+            $0.01 ticks · Split &gt;$100 · Rev ≤$1 · Delist &lt;$5M
           </span>
         </div>
 
         <div className="max-h-[560px] space-y-1.5 overflow-y-auto pr-0.5">
           {STOCK_DEFS.map((def) => {
             const st = game.stocks[def.ticker];
+            const sym = st.displayTicker ?? def.ticker;
+            const companyName = st.name ?? def.name;
+            const badgeColor = st.accent ?? def.accent;
+            const rating = st.analystRating ?? "Hold";
+            const weight = st.indexWeight ?? 1;
+
             const delta = roundCent(st.price - st.prevPrice);
             const isSelected = selectedTicker === def.ticker;
             const held = humanPlayer?.holdings[def.ticker] ?? 0;
@@ -136,11 +142,22 @@ export function StockTickerBoard({
               humanPlayer !== undefined &&
               shortShares === 0 &&
               humanPlayer.cash >= roundCent(st.price * 10 + fee);
+
             const aboveSplitThreshold = st.price > 100;
             const inReverseZone = st.price <= 1;
+            const showRecentSplit =
+              st.lastSplitRound === game.round && Boolean(st.lastSplitLabel);
+
             const mktCap = computeMarketCap(st);
             const longPnl = roundCent((st.price - avgCost) * held);
             const shortPnl = shortPos ? roundCent((shortPos.entryPrice - st.price) * shortShares) : 0;
+
+            const ratingClasses =
+              rating === "Buy"
+                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                : rating === "Sell"
+                  ? "border-rose-500/40 bg-rose-500/15 text-rose-300"
+                  : "border-amber-500/35 bg-amber-500/10 text-amber-200";
 
             return (
               <div
@@ -161,36 +178,52 @@ export function StockTickerBoard({
                 }`}
               >
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span
-                      style={{ backgroundColor: def.accent }}
+                      style={{ backgroundColor: badgeColor }}
                       className="inline-flex min-w-[36px] items-center justify-center rounded px-1.5 py-0.5 font-mono text-[10px] font-black text-white"
                     >
-                      {def.ticker}
+                      {sym}
                     </span>
                     <span className="truncate text-xs font-semibold text-slate-100">
-                      {def.name}
+                      {companyName}
+                    </span>
+                    <span
+                      className={`shrink-0 rounded border px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase ${ratingClasses}`}
+                    >
+                      {rating}
                     </span>
                     {aboveSplitThreshold && (
-                      <span className="shrink-0 rounded bg-amber-400/20 px-1 py-0.5 font-mono text-[9px] font-bold text-amber-300">
+                      <span className="shrink-0 rounded bg-amber-400/20 px-1.5 py-0.5 font-mono text-[9px] font-bold text-amber-300">
                         SPLIT?
                       </span>
                     )}
                     {inReverseZone && (
-                      <span className="shrink-0 rounded bg-rose-500/20 px-1 py-0.5 font-mono text-[9px] font-bold text-rose-300">
-                        ≤$1
+                      <span className="shrink-0 rounded bg-orange-500 px-1.5 py-0.5 font-mono text-[9px] font-black text-slate-950">
+                        REV SPLIT?
+                      </span>
+                    )}
+                    {showRecentSplit && st.lastSplitKind === "forward" && (
+                      <span className="shrink-0 rounded bg-emerald-500 px-1.5 py-0.5 font-mono text-[9px] font-black text-slate-950">
+                        {st.lastSplitLabel} SPLIT
+                      </span>
+                    )}
+                    {showRecentSplit && st.lastSplitKind === "reverse" && (
+                      <span className="shrink-0 rounded bg-rose-600 px-1.5 py-0.5 font-mono text-[9px] font-black text-white">
+                        {st.lastSplitLabel} SPLIT
                       </span>
                     )}
                   </div>
 
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-400">
                     <span>Cap {formatMarketCap(mktCap)}</span>
+                    <span className="font-mono text-slate-500">Wt {weight.toFixed(2)}</span>
                     <span>
                       Div{" "}
                       {st.dividend > 0 ? (
                         <span className="font-mono text-slate-300">{formatMoney(st.dividend)}/sh</span>
                       ) : (
-                        <span className="font-mono text-rose-400">None</span>
+                        <span className="font-mono text-slate-500">None</span>
                       )}
                     </span>
                     {st.lastEps !== null && (
@@ -203,15 +236,21 @@ export function StockTickerBoard({
                       </span>
                     )}
                     {held > 0 && (
-                      <span className="font-mono font-semibold text-emerald-300">
-                        +{held}sh ({longPnl >= 0 ? "+" : ""}
-                        {formatMoney(longPnl)})
+                      <span className="font-mono font-semibold">
+                        <span className="text-emerald-400">+{held}sh</span>{" "}
+                        <span className={longPnl >= 0 ? "text-emerald-400" : "text-rose-400"}>
+                          ({longPnl >= 0 ? "+" : ""}
+                          {formatMoney(longPnl)})
+                        </span>
                       </span>
                     )}
                     {shortShares > 0 && shortPos && (
-                      <span className="font-mono font-semibold text-rose-300">
-                        -{shortShares}sh ({shortPnl >= 0 ? "+" : ""}
-                        {formatMoney(shortPnl)})
+                      <span className="font-mono font-semibold">
+                        <span className="text-rose-400">-{shortShares}sh</span>{" "}
+                        <span className={shortPnl >= 0 ? "text-emerald-400" : "text-rose-400"}>
+                          ({shortPnl >= 0 ? "+" : ""}
+                          {formatMoney(shortPnl)})
+                        </span>
                       </span>
                     )}
                   </div>
