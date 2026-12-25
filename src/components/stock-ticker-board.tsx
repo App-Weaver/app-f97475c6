@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import {
   INDEX_NAME,
   STOCK_DEFS,
@@ -7,10 +8,28 @@ import {
   formatMarketCap,
   formatMoney,
   roundCent,
+  type AnalystRating,
   type GameState,
   type PlayerState,
   type StockTicker,
 } from "@/lib/game-engine";
+
+type SortKey = "symbol" | "name" | "price" | "dividend" | "earnings" | "rating";
+
+const SORT_OPTIONS: Array<{ key: SortKey; label: string; defaultDir: "asc" | "desc" }> = [
+  { key: "name", label: "Name", defaultDir: "asc" },
+  { key: "symbol", label: "Symbol", defaultDir: "asc" },
+  { key: "price", label: "Price", defaultDir: "desc" },
+  { key: "dividend", label: "Dividend", defaultDir: "desc" },
+  { key: "earnings", label: "Earnings", defaultDir: "desc" },
+  { key: "rating", label: "Rating", defaultDir: "desc" },
+];
+
+const RATING_RANK: Record<AnalystRating, number> = {
+  Buy: 3,
+  Hold: 2,
+  Sell: 1,
+};
 
 function MiniSparkline({ history, up, width = 48 }: { history: number[]; up: boolean; width?: number }) {
   if (history.length < 2) {
@@ -62,10 +81,56 @@ export function StockTickerBoard({
   onQuickSell,
   onQuickCover,
 }: StockTickerBoardProps) {
+  const [sortKey, setSortKey] = useState<SortKey>("symbol");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+
   const fee = game.brokerFeeActive ? 200 : 0;
   const indexDelta = roundCent(game.indexValue - game.prevIndexValue);
   const indexPct =
     game.prevIndexValue > 0 ? ((indexDelta / game.prevIndexValue) * 100).toFixed(2) : "0.00";
+
+  function handleSortClick(key: SortKey, defaultDir: "asc" | "desc") {
+    if (sortKey === key) {
+      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir(defaultDir);
+    }
+  }
+
+  const sortedDefs = useMemo(() => {
+    const dir = sortDir === "asc" ? 1 : -1;
+    return [...STOCK_DEFS].sort((a, b) => {
+      const sa = game.stocks[a.ticker];
+      const sb = game.stocks[b.ticker];
+      const symA = sa.displayTicker ?? a.ticker;
+      const symB = sb.displayTicker ?? b.ticker;
+      const nameA = sa.name ?? a.name;
+      const nameB = sb.name ?? b.name;
+
+      let cmp = 0;
+      if (sortKey === "name") {
+        cmp = nameA.localeCompare(nameB);
+      } else if (sortKey === "symbol") {
+        cmp = symA.localeCompare(symB);
+      } else if (sortKey === "price") {
+        cmp = sa.price - sb.price;
+      } else if (sortKey === "dividend") {
+        cmp = sa.dividend - sb.dividend;
+      } else if (sortKey === "earnings") {
+        const ea = sa.lastEps ?? -Infinity;
+        const eb = sb.lastEps ?? -Infinity;
+        cmp = ea - eb;
+      } else if (sortKey === "rating") {
+        const ra = RATING_RANK[sa.analystRating ?? "Hold"];
+        const rb = RATING_RANK[sb.analystRating ?? "Hold"];
+        cmp = ra - rb;
+      }
+
+      if (cmp !== 0) return cmp * dir;
+      return symA.localeCompare(symB);
+    });
+  }, [game.stocks, sortKey, sortDir]);
 
   return (
     <div className="space-y-2.5">
@@ -113,7 +178,7 @@ export function StockTickerBoard({
 
       {/* 20-Stock Board */}
       <div className="rounded-2xl border border-emerald-950/90 bg-[#0b151a] p-2.5 shadow-lg sm:p-3">
-        <div className="mb-2 flex items-center justify-between px-1">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 px-1">
           <h2 className="text-xs font-bold uppercase tracking-wider text-amber-300">
             NYSE 1970 Tape ({STOCK_DEFS.length} Stocks)
           </h2>
@@ -122,14 +187,40 @@ export function StockTickerBoard({
           </span>
         </div>
 
+        {/* Sort Bar: Name, Symbol, Price, Dividend, Earnings, Analyst Rating */}
+        <div className="mb-2 flex flex-wrap items-center gap-1 px-0.5">
+          <span className="mr-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            Sort:
+          </span>
+          {SORT_OPTIONS.map((opt) => {
+            const active = sortKey === opt.key;
+            return (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={() => handleSortClick(opt.key, opt.defaultDir)}
+                className={`min-h-[28px] rounded-lg border px-2 py-0.5 font-mono text-[10px] font-bold transition active:scale-95 ${
+                  active
+                    ? "border-amber-400/70 bg-amber-500/20 text-amber-200"
+                    : "border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-700 hover:text-slate-200"
+                }`}
+              >
+                {opt.label}
+                {active ? (sortDir === "asc" ? " ↑" : " ↓") : ""}
+              </button>
+            );
+          })}
+        </div>
+
         <div className="max-h-[560px] space-y-1.5 overflow-y-auto pr-0.5">
-          {STOCK_DEFS.map((def) => {
+          {sortedDefs.map((def) => {
             const st = game.stocks[def.ticker];
             const sym = st.displayTicker ?? def.ticker;
             const companyName = st.name ?? def.name;
             const badgeColor = st.accent ?? def.accent;
             const rating = st.analystRating ?? "Hold";
             const weight = st.indexWeight ?? 1;
+            const recentSplits = st.recentSplits ?? [];
 
             const delta = roundCent(st.price - st.prevPrice);
             const isSelected = selectedTicker === def.ticker;
@@ -145,8 +236,6 @@ export function StockTickerBoard({
 
             const aboveSplitThreshold = st.price > 100;
             const inReverseZone = st.price <= 1;
-            const showRecentSplit =
-              st.lastSplitRound === game.round && Boolean(st.lastSplitLabel);
 
             const mktCap = computeMarketCap(st);
             const longPnl = roundCent((st.price - avgCost) * held);
@@ -203,16 +292,18 @@ export function StockTickerBoard({
                         REV SPLIT?
                       </span>
                     )}
-                    {showRecentSplit && st.lastSplitKind === "forward" && (
-                      <span className="shrink-0 rounded bg-emerald-500 px-1.5 py-0.5 font-mono text-[9px] font-black text-slate-950">
-                        {st.lastSplitLabel} SPLIT
+                    {recentSplits.map((sp) => (
+                      <span
+                        key={sp.id}
+                        className={`shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] font-black ${
+                          sp.kind === "forward"
+                            ? "bg-emerald-500 text-slate-950"
+                            : "bg-rose-600 text-white"
+                        }`}
+                      >
+                        {sp.label} SPLIT
                       </span>
-                    )}
-                    {showRecentSplit && st.lastSplitKind === "reverse" && (
-                      <span className="shrink-0 rounded bg-rose-600 px-1.5 py-0.5 font-mono text-[9px] font-black text-white">
-                        {st.lastSplitLabel} SPLIT
-                      </span>
-                    )}
+                    ))}
                   </div>
 
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-400">
@@ -233,6 +324,7 @@ export function StockTickerBoard({
                         }`}
                       >
                         EPS {formatMoney(st.lastEps)}
+                        {st.lastEarningsMonth ? ` (${st.lastEarningsMonth})` : ""}
                       </span>
                     )}
                     {held > 0 && (

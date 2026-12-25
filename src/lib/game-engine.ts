@@ -380,6 +380,13 @@ export interface PlayerState {
   tradesThisTurn: number;
 }
 
+export interface RecentSplitIndicator {
+  id: string;
+  label: string; // e.g. "2:1" or "1:25"
+  kind: "forward" | "reverse";
+  triggeredByPlayerIndex: number;
+}
+
 export interface StockMarketState {
   displayTicker: string;
   name: string;
@@ -387,6 +394,7 @@ export interface StockMarketState {
   accent: string;
   volatility: StockDef["volatility"];
   dividendPreference: DividendPreference;
+  earningsOffset: 0 | 1 | 2; // 0 = Jan/Apr/Jul/Oct, 1 = Feb/May/Aug/Nov, 2 = Mar/Jun/Sep/Dec
   startPrice: number;
   price: number;
   prevPrice: number;
@@ -397,11 +405,10 @@ export interface StockMarketState {
   analystRating: AnalystRating;
   lastEps: number | null;
   lastEarningsRound: number;
+  lastEarningsMonth: string | null;
   splits: number;
   reverseSplits: number;
-  lastSplitLabel: string | null;
-  lastSplitKind: "forward" | "reverse" | null;
-  lastSplitRound: number | null;
+  recentSplits: RecentSplitIndicator[];
 }
 
 export interface TickerEvent {
@@ -612,6 +619,9 @@ export function createInitialGameState(
         def.sharesOutstanding,
         def.dividendPreference,
       );
+      const earningsOffset = (idx % 3) as 0 | 1 | 2;
+      const initialJanEps =
+        earningsOffset === 0 ? roundCent(def.startPrice * 0.022) : null;
       const st: StockMarketState = {
         displayTicker: def.ticker,
         name: def.name,
@@ -619,6 +629,7 @@ export function createInitialGameState(
         accent: def.accent,
         volatility: def.volatility,
         dividendPreference: def.dividendPreference,
+        earningsOffset,
         startPrice: roundCent(def.startPrice),
         price: roundCent(def.startPrice),
         prevPrice: roundCent(def.startPrice),
@@ -627,13 +638,12 @@ export function createInitialGameState(
         sharesOutstanding: def.sharesOutstanding,
         indexWeight: normWeights[idx],
         analystRating: "Hold",
-        lastEps: null,
-        lastEarningsRound: 0,
+        lastEps: initialJanEps,
+        lastEarningsRound: earningsOffset === 0 ? 1 : 0,
+        lastEarningsMonth: earningsOffset === 0 ? MONTH_NAMES[0] : null,
         splits: 0,
         reverseSplits: 0,
-        lastSplitLabel: null,
-        lastSplitKind: null,
-        lastSplitRound: null,
+        recentSplits: [],
       };
       st.analystRating = computeAnalystRating(st, "normal");
       return [def.ticker, st];
@@ -922,6 +932,7 @@ function applyPricePctMovesSplitsAndIndex(
         accent: candidate.accent,
         volatility: candidate.volatility,
         dividendPreference: candidate.dividendPreference,
+        earningsOffset: (state.replacementCounter % 3) as 0 | 1 | 2,
         startPrice: roundCent(candidate.startPrice),
         price: roundCent(candidate.startPrice),
         prevPrice: roundCent(candidate.startPrice),
@@ -932,11 +943,10 @@ function applyPricePctMovesSplitsAndIndex(
         analystRating: "Hold",
         lastEps: null,
         lastEarningsRound: 0,
+        lastEarningsMonth: null,
         splits: 0,
         reverseSplits: 0,
-        lastSplitLabel: null,
-        lastSplitKind: null,
-        lastSplitRound: null,
+        recentSplits: [],
       };
       rebalanceWeightsOnReplacement(state.stocks, t, newWeight);
       state.stocks[t].analystRating = computeAnalystRating(
@@ -977,9 +987,15 @@ function applyPricePctMovesSplitsAndIndex(
         st.dividend = capDividend(roundCent(st.dividend * factor), newPrice);
         st.sharesOutstanding = Math.max(1, Math.round(st.sharesOutstanding / factor));
         st.reverseSplits = (st.reverseSplits ?? 0) + 1;
-        st.lastSplitLabel = `1:${factor}`;
-        st.lastSplitKind = "reverse";
-        st.lastSplitRound = state.round;
+        st.recentSplits = [
+          ...(st.recentSplits ?? []),
+          {
+            id: `rs-${state.round}-${state.currentPlayerIndex}-${t}-${st.reverseSplits}`,
+            label: `1:${factor}`,
+            kind: "reverse",
+            triggeredByPlayerIndex: state.currentPlayerIndex,
+          },
+        ];
         reverseSplitOccurred = true;
         anyDivisorEvent = true;
 
@@ -1026,9 +1042,15 @@ function applyPricePctMovesSplitsAndIndex(
         st.dividend = capDividend(roundCent(st.dividend / ratio), newPrice);
         st.sharesOutstanding = Math.round(st.sharesOutstanding * ratio);
         st.splits += 1;
-        st.lastSplitLabel = `${ratio}:1`;
-        st.lastSplitKind = "forward";
-        st.lastSplitRound = state.round;
+        st.recentSplits = [
+          ...(st.recentSplits ?? []),
+          {
+            id: `fs-${state.round}-${state.currentPlayerIndex}-${t}-${st.splits}`,
+            label: `${ratio}:1`,
+            kind: "forward",
+            triggeredByPlayerIndex: state.currentPlayerIndex,
+          },
+        ];
         splitOccurred = true;
         anyDivisorEvent = true;
 
@@ -1077,8 +1099,9 @@ function applyPricePctMovesSplitsAndIndex(
   return { splitOccurred, reverseSplitOccurred, rng };
 }
 
-// Quarterly earnings (EPS in $/sh) and quarterly dividend policy decisions (every 3 months)
-function runQuarterlyEarningsAndDividends(
+// Staggered quarterly earnings (EPS in $/sh) and dividend policy decisions:
+// Each company reports every 3 months on its own staggered month cohort (0=Jan/Apr/Jul/Oct, 1=Feb/May/Aug/Nov, 2=Mar/Jun/Sep/Dec)
+function runStaggeredMonthlyEarningsAndDividends(
   state: GameState,
   rngStart: number,
 ): number {
@@ -1086,10 +1109,16 @@ function runQuarterlyEarningsAndDividends(
   const earningsPctMoves: Partial<Record<StockTicker, number>> = {};
   const highlights: string[] = [];
   const divChanges: string[] = [];
+  const monthCohort = (state.round - 1) % 3;
+  const monthAbbr = MONTH_NAMES[(state.round - 1) % 12];
+  let reportedCount = 0;
 
   for (const def of STOCK_DEFS) {
     const t = def.ticker;
     const st = state.stocks[t];
+    if ((st.earningsOffset ?? 0) !== monthCohort) continue;
+    reportedCount += 1;
+
     let eRoll: number;
     let dRoll: number;
     [eRoll, rng] = nextRandom(rng);
@@ -1107,6 +1136,7 @@ function runQuarterlyEarningsAndDividends(
     const eps = roundCent(baseEps * (1 + surprise * 1.45));
     st.lastEps = eps;
     st.lastEarningsRound = state.round;
+    st.lastEarningsMonth = monthAbbr;
 
     // Earnings directly influence stock price (0.01% quantized percentage)
     const priceImpactPct = quantizePct(
@@ -1167,16 +1197,16 @@ function runQuarterlyEarningsAndDividends(
     st.dividend = capDividend(nextDiv, st.price);
   }
 
+  if (reportedCount === 0) return rng;
+
   const moveRes = applyPricePctMovesSplitsAndIndex(state, earningsPctMoves, rng);
   rng = moveRes.rng;
 
-  const quarterNum = (((state.round - 1) % 12) / 3) | 0;
-  const qLabel = `Q${quarterNum + 1} ${1970 + Math.floor((state.round - 1) / 12)}`;
   const summaryParts: string[] = [];
   if (highlights.length > 0) {
     summaryParts.push(`Top movers: ${highlights.slice(0, 4).join(", ")}.`);
   } else {
-    summaryParts.push("All 20 companies reported quarterly EPS.");
+    summaryParts.push(`${reportedCount} companies reported ${monthAbbr} quarterly EPS.`);
   }
   if (divChanges.length > 0) {
     summaryParts.push(`Dividends: ${divChanges.slice(0, 4).join(", ")}.`);
@@ -1185,7 +1215,7 @@ function runQuarterlyEarningsAndDividends(
   state.log.unshift({
     id: `earnings-${state.round}-${state.log.length}`,
     round: state.round,
-    headline: `${qLabel} Quarterly Earnings & Dividend Review (${formatGameMonth(state.round)})`,
+    headline: `${monthAbbr} Quarterly Earnings & Dividend Review (${formatGameMonth(state.round)})`,
     detail: summaryParts.join(" "),
     kind: "news",
   });
@@ -1262,7 +1292,11 @@ function cloneState(state: GameState): GameState {
     stocks: Object.fromEntries(
       STOCK_DEFS.map((s) => [
         s.ticker,
-        { ...state.stocks[s.ticker], history: [...state.stocks[s.ticker].history] },
+        {
+          ...state.stocks[s.ticker],
+          history: [...state.stocks[s.ticker].history],
+          recentSplits: (state.stocks[s.ticker].recentSplits ?? []).map((sp) => ({ ...sp })),
+        },
       ]),
     ) as Record<StockTicker, StockMarketState>,
     players: state.players.map((p) => ({
@@ -1704,6 +1738,18 @@ export function endPlayerTurn(state: GameState): GameState {
   }
 
   const nextIndex = (next.currentPlayerIndex + 1) % next.players.length;
+
+  // Clear any split indicators that originated on nextIndex's previous turn
+  // right before nextIndex starts their new turn (after all other players have seen them).
+  for (const def of STOCK_DEFS) {
+    const st = next.stocks[def.ticker];
+    if (st.recentSplits && st.recentSplits.length > 0) {
+      st.recentSplits = st.recentSplits.filter(
+        (sp) => sp.triggeredByPlayerIndex !== nextIndex,
+      );
+    }
+  }
+
   if (nextIndex === 0) {
     if (next.config.maxRounds !== null && next.round >= next.config.maxRounds) {
       next.phase = "finished";
@@ -1722,14 +1768,14 @@ export function endPlayerTurn(state: GameState): GameState {
       return next;
     }
     next.round += 1;
+    next.currentPlayerIndex = 0;
 
-    // Every 3 months (Mar, Jun, Sep, Dec), stocks report quarterly EPS and may raise/lower/drop dividends
-    if (next.round % 3 === 0) {
-      next.rngState = runQuarterlyEarningsAndDividends(next, next.rngState);
-    }
+    // Staggered quarterly earnings: each month, the cohort of companies due this month reports EPS & dividend changes
+    next.rngState = runStaggeredMonthlyEarningsAndDividends(next, next.rngState);
+  } else {
+    next.currentPlayerIndex = nextIndex;
   }
 
-  next.currentPlayerIndex = nextIndex;
   next.phase = "roll";
   next.brokerFeeActive = false;
   return next;
